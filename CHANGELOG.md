@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- ListenBrainz scrobbling. Put your user token under the new `[listenbrainz]`
+  section in `config.toml`. It follows the same rules as Last.fm scrobbling,
+  can run next to it, and undelivered scrobbles are queued on disk and
+  retried.
 - Media keys and system media controls on Windows (System Media Transport
   Controls) and macOS (Now Playing), in addition to MPRIS on Linux.
 - Sleep timer: `:sleep 30` stops playback after 30 minutes, `:sleep song`

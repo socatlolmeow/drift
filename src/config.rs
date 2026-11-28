@@ -101,6 +101,20 @@ impl Lastfm {
     }
 }
 
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct Listenbrainz {
+    pub token: String,
+}
+
+impl Listenbrainz {
+    /// The user token, if filled
+    pub fn token(&self) -> Option<&str> {
+        let token = self.token.trim();
+        (!token.is_empty()).then_some(token)
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct Audio {
@@ -202,6 +216,7 @@ pub struct Config {
     pub ui: Ui,
     pub discord: Discord,
     pub lastfm: Lastfm,
+    pub listenbrainz: Listenbrainz,
     pub audio: Audio,
     pub keys: HashMap<String, Keys>,
     #[serde(skip)]
@@ -272,6 +287,11 @@ client_id = \"{client_id}\"
 # here, then run `drift --lastfm-login` once. Empty means its off.
 api_key = {lastfm_key}
 api_secret = {lastfm_secret}
+
+[listenbrainz]
+# Scrobble what you play to ListenBrainz. Copy your user token from
+# https://listenbrainz.org/settings/ and paste it here. Empty means it's off.
+token = \"\"
 
 [audio]
 # false: stream songs straight from YouTube (starts playing right away).
@@ -552,6 +572,16 @@ mod tests {
         let c: Config =
             toml::from_str("[lastfm]\napi_key = \" key \"\napi_secret = \" secret \"").unwrap();
         assert_eq!(c.lastfm.credentials(), Some(("key", "secret")));
+    }
+
+    #[test]
+    fn listenbrainz_section() {
+        let c: Config = toml::from_str("").unwrap();
+        assert_eq!(c.listenbrainz.token(), None);
+        let c: Config = toml::from_str("[listenbrainz]\ntoken = \"  \"").unwrap();
+        assert_eq!(c.listenbrainz.token(), None, "a blank token means off");
+        let c: Config = toml::from_str("[listenbrainz]\ntoken = \" abc \"").unwrap();
+        assert_eq!(c.listenbrainz.token(), Some("abc"));
     }
 
     #[test]

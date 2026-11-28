@@ -13,11 +13,11 @@ use crate::discord::Discord;
 use crate::download;
 use crate::history::History;
 use crate::keys::{Action, Key, Keymap, Lookup};
-use crate::lastfm::Scrobbler;
 use crate::lyrics::{self, Lyrics};
 use crate::model::{Collection, RepeatMode, Track};
 use crate::mpris::{Cmd, Mpris};
 use crate::player::{self, Player, PlayerEvent};
+use crate::scrobble::Scrobbler;
 use crate::session::Session;
 use crate::store::{Store, LIKED_SONGS};
 use crate::ytmusic::{self, Kind, Page};
@@ -26,8 +26,8 @@ use ratatui_image::protocol::StatefulProtocol;
 
 pub enum AppEvent {
     Player(u64, PlayerEvent),
-    /// a message from the last.fm worker thread worth showing
-    Lastfm(String),
+    /// a message from a scrobbling worker thread worth showing
+    Scrobble(String),
     Results {
         id: u64,
         title: String,
@@ -375,8 +375,8 @@ impl App {
         let owns_session = Session::claim();
         let scrobbler = {
             let t = tx.clone();
-            Scrobbler::new(&cfg.lastfm, owns_session, move |msg| {
-                let _ = t.send(AppEvent::Lastfm(msg));
+            Scrobbler::new(&cfg, owns_session, move |msg| {
+                let _ = t.send(AppEvent::Scrobble(msg));
             })
         };
         let mut app = App {
@@ -1937,7 +1937,7 @@ impl App {
 
     pub fn on_event(&mut self, ev: AppEvent) {
         match ev {
-            AppEvent::Lastfm(msg) => self.error(msg),
+            AppEvent::Scrobble(msg) => self.error(msg),
             AppEvent::Results { id, title, result } => {
                 if id != self.search_id {
                     return;
