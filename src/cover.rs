@@ -68,7 +68,10 @@ pub fn thumbnail(image: &RgbImage) -> RgbImage {
 }
 
 pub fn supports_protocol(protocol: ProtocolType) -> bool {
-    matches!(protocol, ProtocolType::Kitty | ProtocolType::Iterm2)
+    matches!(
+        protocol,
+        ProtocolType::Kitty | ProtocolType::Iterm2 | ProtocolType::Sixel
+    )
 }
 
 /// How many times a cover download is tried before giving up.
@@ -133,7 +136,7 @@ mod tests {
         assert!(supports_protocol(ProtocolType::Kitty));
         assert!(supports_protocol(ProtocolType::Iterm2));
         assert!(!supports_protocol(ProtocolType::Halfblocks));
-        assert!(!supports_protocol(ProtocolType::Sixel));
+        assert!(supports_protocol(ProtocolType::Sixel));
     }
 
     #[test]
