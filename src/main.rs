@@ -20,7 +20,7 @@ mod sys;
 mod ui;
 mod ytmusic;
 
-use std::io;
+use std::io::{self, Write};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -28,7 +28,10 @@ use std::time::Duration;
 use anyhow::Result;
 use clap::{CommandFactory, Parser};
 use clap_complete::Shell;
+use ratatui::crossterm::cursor::{MoveTo, RestorePosition, SavePosition};
 use ratatui::crossterm::event::{self, Event};
+use ratatui::crossterm::style::Print;
+use ratatui::crossterm::queue;
 use ratatui::DefaultTerminal;
 
 use app::{App, AppEvent};
@@ -213,13 +216,42 @@ fn run(initial_query: Option<String>) -> Result<()> {
     result
 }
 
+fn show_sixel(image: Option<app::SixelImage>, shown: Option<u64>) -> Result<Option<u64>> {
+    let Some(image) = image else {
+        return Ok(None);
+    };
+    let fingerprint = image.fingerprint();
+    if shown == Some(fingerprint) {
+        return Ok(shown);
+    }
+    let mut out = io::stdout().lock();
+    queue!(
+        out,
+        SavePosition,
+        MoveTo(image.x, image.y),
+        Print(&image.data),
+        RestorePosition
+    )?;
+    out.flush()?;
+    Ok(Some(fingerprint))
+}
+
 fn event_loop(
     terminal: &mut DefaultTerminal,
     app: &mut App,
     rx: &mpsc::Receiver<AppEvent>,
 ) -> Result<()> {
+    let mut screen = (app.screen_key(), terminal.size()?);
+    let mut shown_sixel = None;
     while !app.should_quit {
+        let current = (app.screen_key(), terminal.size()?);
+        if current != screen {
+            terminal.clear()?;
+            screen = current;
+            shown_sixel = None;
+        }
         terminal.draw(|f| ui::draw(f, app))?;
+        shown_sixel = show_sixel(app.sixel.take(), shown_sixel)?;
 
         if event::poll(Duration::from_millis(100))? {
             if let Event::Key(key) = event::read()? {

@@ -1,4 +1,6 @@
+use std::collections::hash_map::DefaultHasher;
 use std::collections::HashSet;
+use std::hash::{Hash, Hasher};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -76,6 +78,20 @@ pub enum AppEvent {
 const FIRST_PAGE: usize = 20;
 const NEXT_PAGE: usize = 10;
 const LOAD_AHEAD: usize = 3;
+
+pub struct SixelImage {
+    pub x: u16,
+    pub y: u16,
+    pub data: String,
+}
+
+impl SixelImage {
+    pub fn fingerprint(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        (self.x, self.y, &self.data).hash(&mut hasher);
+        hasher.finish()
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum View {
@@ -291,6 +307,7 @@ pub struct App {
     pub lyrics_scroll: usize,
     pub lyrics_id: Option<String>,
     pub cover: Option<StatefulProtocol>,
+    pub sixel: Option<SixelImage>,
     /* Small cover for terminals without image support, drawn with half blocks. */
     pub cover_thumb: Option<image::RgbImage>,
     pub image_picker: Option<Picker>,
@@ -416,6 +433,7 @@ impl App {
             lyrics_scroll: 0,
             lyrics_id: None,
             cover: None,
+            sixel: None,
             cover_thumb: None,
             image_picker: None,
             cover_id: None,
@@ -652,6 +670,10 @@ impl App {
             return self.result_cursor.and_then(|i| self.radio.get(i));
         }
         self.current.and_then(|i| self.queue.get(i))
+    }
+
+    pub fn screen_key(&self) -> (Mode, View, bool) {
+        (self.mode, self.view, self.lyrics_panel)
     }
 
     pub fn set_image_picker(&mut self, picker: Picker) {

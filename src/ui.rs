@@ -6,10 +6,13 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Cell, Clear, Paragraph, Row, Table, Wrap};
 use ratatui::Frame;
 
-use crate::app::{App, Level, LyricsState, MenuAction, Mode, PlayState, SearchKind, View, NO_KEY};
+use crate::app::{
+    App, Level, LyricsState, MenuAction, Mode, PlayState, SearchKind, SixelImage, View, NO_KEY,
+};
 use crate::lyrics::Lyrics;
 use crate::model::{fmt_time, Track};
 use crate::store::LIKED_SONGS;
+use ratatui_image::picker::ProtocolType;
 use ratatui_image::{Resize, StatefulImage};
 
 /* The five ways lyrics get drawn: the side panel, centered fullscreen, the
@@ -56,6 +59,7 @@ fn dim() -> Style {
 }
 
 pub fn draw(f: &mut Frame, app: &mut App) {
+    app.sixel = None;
     let area = f.area();
     let artwork_mode = app.mode.shows_cover();
     let [top, body, playing] = Layout::vertical([
@@ -1235,6 +1239,22 @@ fn thin_bar(width: usize, ratio: f64, accent: Color) -> Line<'static> {
     Line::from(spans)
 }
 
+fn detach_sixel(f: &mut Frame, area: Rect) -> Option<SixelImage> {
+    let buf = f.buffer_mut();
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right() {
+            let cell = &mut buf[(x, y)];
+            if cell.symbol().contains('\x1b') {
+                let data = cell.symbol().to_owned();
+                cell.set_symbol(" ");
+                cell.set_skip(true);
+                return Some(SixelImage { x, y, data });
+            }
+        }
+    }
+    None
+}
+
 /* Draws the cover into `art`. If there's nothing to show yet, prints a short
 message across the whole `column` instead, so it doesn't wrap in the
 narrow art box. */
@@ -1254,6 +1274,13 @@ fn draw_cover_art(f: &mut Frame, app: &mut App, track_id: &str, art: Rect, colum
             fit.height.min(art.height),
         );
         f.render_stateful_widget(StatefulImage::default(), image_area, cover);
+        let is_sixel = app
+            .image_picker
+            .as_ref()
+            .is_some_and(|picker| picker.protocol_type() == ProtocolType::Sixel);
+        if is_sixel {
+            app.sixel = detach_sixel(f, image_area);
+        }
         return;
     }
     if let Some(thumb) = app.cover_thumb.as_ref().filter(|_| fresh) {
