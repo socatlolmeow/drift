@@ -18,8 +18,11 @@ Search, queue and play music with no account, no login and no browser.
 
 </div>
 
-<img src="https://github.com/socatlolmeow/drift/blob/main/examples/showcase.gif?raw=true" alt="Drift showcase" />
+> [!NOTE]
+> Development will slow down because of mental health and other personal concerns. Thanks for understanding :3c 
 
+<div align="center">
+  <img src="https://github.com/socatlolmeow/drift/blob/main/examples/showcase.gif?raw=true" alt="Drift showcase" />
 </div>
 
 ---
@@ -42,6 +45,7 @@ Press `Enter` to play, `a` to queue, `f` to like a song and `?` for every keybin
   - [From source](#from-source)
   - [Nix](#nix)
   - [Installing mpv and yt-dlp manually](#installing-mpv-and-yt-dlp-manually)
+
 - [Usage](#usage)
   - [Shell completions](#shell-completions)
 - [Keybinds](#keybinds)
