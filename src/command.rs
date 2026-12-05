@@ -65,6 +65,7 @@ pub enum Command {
     Album(Option<String>),
     PlaylistSearch(String),
     Lyrics,
+    Scan,
     Help,
 }
 
@@ -111,6 +112,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "album",
     "playlist",
     "lyrics",
+    "scan",
     "help",
 ];
 
@@ -283,6 +285,7 @@ pub fn parse(line: &str) -> Result<Option<Command>, String> {
             PlaylistSearch(arg.to_string())
         }
         "lyrics" | "ly" => Lyrics,
+        "scan" | "rescan" => Scan,
         "help" | "h" => Help,
         other => return Err(format!("unknown command: :{other}  (try :help)")),
     };

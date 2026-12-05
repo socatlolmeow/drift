@@ -57,6 +57,7 @@ Press `Enter` to play, `a` to queue, `f` to like a song and `?` for every keybin
 - [Configuration](#configuration)
   - [Streaming or downloading](#streaming-or-downloading)
   - [Saving songs permanently](#saving-songs-permanently)
+  - [Local files](#local-files)
   - [Discord rich presence](#discord-rich-presence)
   - [Last.fm scrobbling](#lastfm-scrobbling)
   - [ListenBrainz scrobbling](#listenbrainz-scrobbling)
@@ -78,6 +79,7 @@ Press `Enter` to play, `a` to queue, `f` to like a song and `?` for every keybin
 - **Discovery:** `ga` for an artist's songs, `gs` for similar songs, `gb` for the album, and `:album` / `:playlist` to search for albums and playlists
 - **Song menu and command palette:** `G` for per-song actions, and `:` for commands like `:search`, `:seek`, `:vol` and `:import`, with completion and history
 - **Downloads:** save songs, albums or playlists as audio files
+- **Local files:** your music folder shows up as its own playlist and plays from disk, offline
 - **Session restore:** your queue and position come back the next time you start Drift
 - **Media keys and `playerctl`** on Linux (MPRIS), plus optional Discord rich presence and Last.fm and ListenBrainz scrobbling
 - **One TOML file** for volume, seek step, shuffle/repeat defaults, accent color, custom keybinds, audio streaming options and Discord rich presence
@@ -228,6 +230,7 @@ Press `:` to open the command line. Most commands have short aliases (`:vol`, `:
 | `:shuffle` `:repeat [off\|all\|one]` | playback modes |
 | `:add [N]` `:addall` `:playall` | queue results |
 | `:download [current\|selected\|all]` | download audio files (defaults to the current song; alias `:dl`) |
+| `:scan` | rescan the music folder for local songs |
 | `:remove [N]` `:clear` | remove from the queue / clear it |
 | `:save name` `:load name` `:append name` | work with playlists |
 | `:save! name` | save and overwrite an existing playlist |
@@ -318,6 +321,14 @@ api_secret = ""
 [listenbrainz]
 token = ""          # set this to enable ListenBrainz scrobbling
 
+[local]
+enabled = true                 # scan the music folder and list it as a playlist
+dir = ""                       # empty: use audio.download_dir
+playlist = "Local Files"       # name of that playlist
+recursive = true               # also look inside subfolders
+prefer_local = true            # play songs found on disk from disk, even from search results
+extensions = ["opus", "webm", "m4a", "mp3", "flac", "ogg", "wav", "aac", "mka"]
+
 [audio]
 download = false               # false: stream songs; true: download to the cache first
 download_max_minutes = 15      # with download = true, longer songs are still streamed (0 = no limit)
@@ -326,7 +337,7 @@ cookies_from_browser = ""      # e.g. "firefox" or "chrome"; passed to yt-dlp wh
 stream_from_client = ""        # e.g. "android_vr" - the client passed to yt-dlp to stream songs
 ```
 
-Keybinds go in a `[keys]` section, see [Custom keys](#custom-keys). If you already have a `config.toml` from an older version, add the `[audio]`, `[lastfm]` and `[listenbrainz]` sections by hand, since Drift never rewrites the file.
+Keybinds go in a `[keys]` section, see [Custom keys](#custom-keys). If you already have a `config.toml` from an older version, add the `[audio]`, `[local]`, `[lastfm]` and `[listenbrainz]` sections by hand (a missing `[local]` section just uses the defaults), since Drift never rewrites the file.
 
 ### Streaming or downloading
 
@@ -347,6 +358,16 @@ Set `download_dir` under `[audio]` in `config.toml` (default: `~/Music/drift`). 
 Downloads run in the background, one batch at a time, with progress and a completion summary. Duplicate songs within a batch are downloaded once, existing files are kept, and a failed song does not stop the rest. Keep Drift open until the batch finishes.
 
 Files use the best available audio-only format in its original container, such as `.webm` or `.m4a`; no MP3 conversion or ffmpeg is required. Permanent downloads are separate from the playback cache: they work regardless of `audio.download` or `download_max_minutes`, use `cookies_from_browser` when configured, and are never automatically pruned.
+
+### Local files
+
+Drift can play the audio files in your music folder without the network. By default that is the directory your downloads go to (`audio.download_dir`, the one chosen during setup), so everything you download is playable offline right away. Set `dir` under `[local]` to use a different folder, for example `dir = "~/Music"`.
+
+- **The playlist:** the folder shows up in the Playlists tab as `Local Files` (change the name with `playlist`), right after Liked Songs. It appears once the folder has at least one song. It works like any other playlist for playing, shuffling and queueing, but you can't rename, delete or edit it, because it always mirrors the folder.
+- **When it updates:** the folder is scanned when Drift starts and after every download batch. Run `:scan` after adding or removing files by hand.
+- **Downloaded songs** (`Artist - Title [id].ext`, the names Drift's own downloads use) keep their YouTube id. With `prefer_local = true` they play from disk wherever they appear (search results, the queue, other playlists, history), and Drift doesn't fetch them again. Set `prefer_local = false` to stream those and only play from disk through the local playlist.
+- **Your own files** work too. Names like `Artist - Title.mp3` are split into artist and title; anything else uses the file name as the title and `Unknown` as the artist. They have no cover art, no Discord presence and nothing to download, but lyrics, scrobbling, likes, history and session restore work.
+- **Which files count:** `extensions` (case-insensitive). Hidden files and folders are skipped, and `recursive = false` ignores subfolders.
 
 ### Discord rich presence
 

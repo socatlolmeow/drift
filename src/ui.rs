@@ -1806,6 +1806,7 @@ const CMD_INFO: &[(&str, &str)] = &[
     ),
     ("playlist", "search YouTube Music playlists"),
     ("lyrics", "show or hide the lyrics panel"),
+    ("scan", "rescan your music folder for local songs"),
     ("help", "show key bindings"),
 ];
 

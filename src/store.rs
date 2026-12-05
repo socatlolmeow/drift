@@ -16,6 +16,9 @@ pub struct Store {
     /* what the file looked like when we last read or wrote it */
     #[serde(skip)]
     base: BTreeMap<String, Vec<Track>>,
+    /* name of the playlist that mirrors the music folder: kept in memory only */
+    #[serde(skip)]
+    local: Option<String>,
 }
 
 /* keep whatever another drift wrote, but apply the playlists this one changed */
@@ -148,6 +151,19 @@ impl Store {
     }
 
     fn save_to(&mut self, path: &Path) -> Result<()> {
+        // the local playlist is rebuilt from the music folder, never written out
+        let local = self
+            .local
+            .clone()
+            .and_then(|name| self.playlists.remove(&name).map(|list| (name, list)));
+        let result = self.write_playlists(path);
+        if let Some((name, list)) = local {
+            self.playlists.insert(name, list);
+        }
+        result
+    }
+
+    fn write_playlists(&mut self, path: &Path) -> Result<()> {
         if let Some(dir) = path.parent() {
             fs::create_dir_all(dir)?;
         }
@@ -161,13 +177,45 @@ impl Store {
         Ok(())
     }
 
-    /// Playlist names in display order: Liked Songs first, the rest alphabetical.
+    /// Playlist names in display order: Liked Songs first, then the local
+    /// files playlist, the rest alphabetical.
     pub fn names(&self) -> Vec<&str> {
         let mut names: Vec<&str> = self.playlists.keys().map(String::as_str).collect();
+        let mut front = 0;
         if let Some(pos) = names.iter().position(|n| *n == LIKED_SONGS) {
             names[..=pos].rotate_right(1);
+            front = 1;
+        }
+        if let Some(local) = self.local.as_deref() {
+            if let Some(pos) = names.iter().position(|n| *n == local) {
+                if pos >= front {
+                    names[front..=pos].rotate_right(1);
+                }
+            }
         }
         names
+    }
+
+    /// Show `tracks` as the playlist `name`, replacing the previous local
+    /// playlist. Returns false when a saved playlist already has that name.
+    pub fn set_local(&mut self, name: &str, tracks: Vec<Track>) -> bool {
+        self.clear_local();
+        if name == LIKED_SONGS || self.playlists.contains_key(name) {
+            return false;
+        }
+        self.playlists.insert(name.to_string(), tracks);
+        self.local = Some(name.to_string());
+        true
+    }
+
+    pub fn clear_local(&mut self) {
+        if let Some(name) = self.local.take() {
+            self.playlists.remove(&name);
+        }
+    }
+
+    pub fn is_local(&self, name: &str) -> bool {
+        self.local.as_deref() == Some(name)
     }
 
     pub fn is_liked(&self, id: &str) -> bool {
@@ -315,6 +363,36 @@ mod tests {
 
         s.playlists.remove(LIKED_SONGS);
         assert_eq!(s.names(), ["Ambient", "Jazz", "Zen"]);
+    }
+
+    #[test]
+    fn local_playlist_sits_after_liked_and_is_never_saved() {
+        let dir = std::env::temp_dir().join(format!("drift-store-local-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("playlists.json");
+
+        let mut s = Store::default();
+        for name in ["Jazz", LIKED_SONGS, "Ambient"] {
+            s.playlists.insert(name.into(), Vec::new());
+        }
+        assert!(s.set_local("Local Files", vec![track("aaaaaaaaaaa")]));
+        assert_eq!(s.names(), [LIKED_SONGS, "Local Files", "Ambient", "Jazz"]);
+        assert!(s.is_local("Local Files"));
+
+        s.save_to(&path).unwrap();
+        assert!(s.playlists.contains_key("Local Files"));
+        let saved = fs::read_to_string(&path).unwrap();
+        assert!(!saved.contains("Local Files"));
+        assert!(saved.contains("Jazz"));
+
+        // a rescan replaces the list, and a saved playlist with that name wins
+        assert!(s.set_local("Local Files", Vec::new()));
+        assert!(s.playlists["Local Files"].is_empty());
+        s.playlists.insert("Taken".into(), Vec::new());
+        assert!(!s.set_local("Taken", Vec::new()));
+        assert!(!s.playlists.contains_key("Local Files"));
+
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

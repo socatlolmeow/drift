@@ -8,6 +8,7 @@ mod history;
 mod keys;
 mod lastfm;
 mod listenbrainz;
+mod local;
 mod lyrics;
 mod model;
 mod mpris;

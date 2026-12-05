@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Local files: Drift scans your music folder (`[local] dir`, which defaults to
+  `audio.download_dir`) at startup and after downloads, lists it in an extra
+  playlist right after Liked Songs, and plays those files straight from disk,
+  with no network needed. Downloaded songs also play from disk when they show
+  up in search results, the queue or other playlists (`prefer_local`). Audio
+  files you added yourself work too. `:scan` rescans the folder.
 - ListenBrainz scrobbling. Put your user token under the new `[listenbrainz]`
   section in `config.toml`. It follows the same rules as Last.fm scrobbling,
   can run next to it, and undelivered scrobbles are queued on disk and
