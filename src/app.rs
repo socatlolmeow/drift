@@ -15,6 +15,7 @@ use crate::discord::Discord;
 use crate::download;
 use crate::history::History;
 use crate::keys::{Action, Key, Keymap, Lookup};
+use crate::local;
 use crate::lyrics::{self, Lyrics};
 use crate::model::{Collection, RepeatMode, Track};
 use crate::mpris::{Cmd, Mpris};
@@ -335,6 +336,7 @@ pub struct App {
     fetching: Option<String>,
     resolving: Option<String>,
     audio: Audio,
+    local: config::Local,
     result_cursor: Option<usize>,
     buffered: Vec<Track>,
     next_page: Option<String>,
@@ -371,12 +373,16 @@ pub struct App {
 
 impl App {
     pub fn new(tx: Sender<AppEvent>) -> App {
-        let (store, store_warning) = Store::load();
+        let (mut store, store_warning) = Store::load();
         config::migrate_legacy();
         let (cfg, cfg_warning) = Config::load();
         let (history_data, history_warning) = History::load();
         let p = cfg.playback;
-        let warning = cfg_warning.or(store_warning).or(history_warning);
+        let local_warning = local::refresh(&mut store, &cfg.local, &cfg.audio).err();
+        let warning = cfg_warning
+            .or(store_warning)
+            .or(history_warning)
+            .or(local_warning);
         let seed = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos() as u64)
@@ -460,6 +466,7 @@ impl App {
             fetching: None,
             resolving: None,
             audio: cfg.audio.clone(),
+            local: cfg.local.clone(),
             result_cursor: None,
             buffered: Vec::new(),
             next_page: None,
@@ -862,6 +869,11 @@ impl App {
                 View::MostPlayed => self.history_tracks(true),
             },
         };
+        // files that never came from YouTube have nothing to download
+        let tracks: Vec<Track> = tracks
+            .into_iter()
+            .filter(|track| !local::is_local_id(&track.id))
+            .collect();
         if tracks.is_empty() {
             return Err("No songs to download".into());
         }
@@ -1599,6 +1611,7 @@ impl App {
             Command::Album(None) => self.go_album(),
             Command::PlaylistSearch(q) => self.start_collection_search(q, Kind::Playlist),
             Command::Lyrics => self.lyrics_panel = !self.lyrics_panel,
+            Command::Scan => self.scan_command(),
             Command::Help => self.open_help(),
         }
     }
@@ -2040,6 +2053,8 @@ impl App {
             }
             AppEvent::DownloadFinished { directory, result } => {
                 self.download_status = None;
+                // new files may now be playable from disk
+                let _ = self.rescan_local();
                 match result {
                     Ok(summary) if summary.failed == 0 => self.info(format!(
                         "Saved {} songs to {} (existing files kept)",
@@ -2065,13 +2080,15 @@ impl App {
                     Ok(tracks) => {
                         let n = tracks.len();
                         let key = self.store.resolve_exact(&name).unwrap_or(name);
-                        self.store.playlists.insert(key.clone(), tracks);
-                        if self.persist() {
-                            self.info(format!(
-                                "Saved {n} tracks to playlist \u{201c}{key}\u{201d}"
-                            ));
-                            let sel = self.selected();
-                            self.set_selected(sel);
+                        if !self.is_read_only(&key) {
+                            self.store.playlists.insert(key.clone(), tracks);
+                            if self.persist() {
+                                self.info(format!(
+                                    "Saved {n} tracks to playlist \u{201c}{key}\u{201d}"
+                                ));
+                                let sel = self.selected();
+                                self.set_selected(sel);
+                            }
                         }
                     }
                     Err(e) => {
@@ -2282,8 +2299,17 @@ impl App {
         self.want = Some(id.to_string());
         /* boot mpv while the stream URL resolves */
         let _ = self.ensure_player();
-        match player::cached_audio(id) {
+        let on_disk = if self.local.prefer_local || local::is_local_id(id) {
+            local::path_for(id)
+        } else {
+            None
+        };
+        match on_disk.or_else(|| player::cached_audio(id)) {
             Some(path) => self.on_audio(id.to_string(), Ok(path)),
+            None if local::is_local_id(id) => self.on_audio(
+                id.to_string(),
+                Err("This file is gone from your music folder (try :scan)".into()),
+            ),
             None if self.audio.should_download(duration) => self.fetch_audio(id),
             None => self.resolve_stream(id),
         }
@@ -2353,6 +2379,9 @@ impl App {
             return;
         };
         let id = next.id.clone();
+        if local::is_local_id(&id) || (self.local.prefer_local && local::path_for(&id).is_some()) {
+            return;
+        }
         if !self.audio.should_download(next.duration) {
             let audio = self.audio.clone();
             std::thread::spawn(move || player::warm_stream(&id, &audio));
@@ -2962,6 +2991,50 @@ impl App {
         }
     }
 
+    /// Rebuild the local playlist from the music folder and keep the cursor valid.
+    fn rescan_local(&mut self) -> Result<usize, String> {
+        let result = local::refresh(&mut self.store, &self.local, &self.audio);
+        if self
+            .open
+            .as_ref()
+            .is_some_and(|name| !self.store.playlists.contains_key(name))
+        {
+            self.open = None;
+        }
+        let sel = self.selected();
+        self.set_selected(sel);
+        result
+    }
+
+    /// `:scan`
+    fn scan_command(&mut self) {
+        if !self.local.enabled {
+            return self.error("Local files are off; set enabled = true under [local] in config.toml");
+        }
+        match self.rescan_local() {
+            Ok(0) => {
+                let dir = self.local.directory(&self.audio).unwrap_or_default();
+                self.info(format!("No songs found in {}", dir.display()));
+            }
+            Ok(n) => self.info(format!(
+                "Found {n} local songs in \u{201c}{}\u{201d}",
+                self.local.playlist_name()
+            )),
+            Err(error) => self.error(error),
+        }
+    }
+
+    /// The local playlist mirrors the music folder, so it can't be edited.
+    fn is_read_only(&mut self, name: &str) -> bool {
+        let local = self.store.is_local(name);
+        if local {
+            self.error(format!(
+                "\u{201c}{name}\u{201d} mirrors your music folder and can't be changed here"
+            ));
+        }
+        local
+    }
+
     fn persist(&mut self) -> bool {
         match self.store.save() {
             Ok(()) => true,
@@ -2980,6 +3053,9 @@ impl App {
             .store
             .resolve_exact(name)
             .unwrap_or_else(|| name.to_string());
+        if self.is_read_only(&key) {
+            return;
+        }
         let exists = self
             .store
             .playlists
@@ -3024,6 +3100,9 @@ impl App {
             .store
             .resolve_exact(&target_name)
             .unwrap_or(target_name);
+        if self.is_read_only(&key) {
+            return;
+        }
         self.store
             .playlists
             .insert(key.clone(), self.results.clone());
@@ -3090,6 +3169,9 @@ impl App {
             .store
             .resolve_exact(name)
             .unwrap_or_else(|| name.to_string());
+        if self.is_read_only(&key) {
+            return;
+        }
         let list = self.store.playlists.entry(key.clone()).or_default();
         if list.iter().any(|t| t.id == track.id) {
             return self.info(format!("Already in \u{201c}{key}\u{201d}"));
@@ -3158,6 +3240,9 @@ impl App {
         let Some(name) = self.open.clone() else {
             return;
         };
+        if self.is_read_only(&name) {
+            return;
+        }
         let removed = {
             let Some(list) = self.store.playlists.get_mut(&name) else {
                 return;
@@ -3193,6 +3278,9 @@ impl App {
         let Some(name) = self.open.clone() else {
             return;
         };
+        if self.is_read_only(&name) {
+            return;
+        }
         let i = self.selected();
         let j = i as isize + dir;
         let moved = match self.store.playlists.get_mut(&name) {
@@ -3209,6 +3297,9 @@ impl App {
     }
 
     fn delete_playlist(&mut self, name: &str) {
+        if self.is_read_only(name) {
+            return;
+        }
         if self.store.playlists.remove(name).is_some() && self.persist() {
             if self.open.as_deref() == Some(name) {
                 self.open = None;
@@ -3222,6 +3313,9 @@ impl App {
     fn rename_playlist(&mut self, name: &str, new_name: &str) {
         if name == LIKED_SONGS {
             return self.error("Liked Songs can't be renamed");
+        }
+        if self.is_read_only(name) {
+            return;
         }
         if self
             .store

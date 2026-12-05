@@ -115,6 +115,32 @@ impl Listenbrainz {
     }
 }
 
+/// Expand `~` and make a configured directory absolute. `key` names the
+/// setting in error messages.
+fn resolve_dir(dir: &str, key: &str) -> Result<PathBuf, String> {
+    if dir.trim().is_empty() {
+        return Err(format!("{key} must not be empty"));
+    }
+    let path = if dir == "~" {
+        dirs::home_dir().ok_or("cannot determine home directory")?
+    } else if let Some(rest) = dir.strip_prefix("~/") {
+        dirs::home_dir()
+            .ok_or("cannot determine home directory")?
+            .join(rest.trim_start_matches('/'))
+    } else if dir.starts_with('~') {
+        return Err(format!("{key} supports only ~ or ~/ for home expansion"));
+    } else {
+        PathBuf::from(dir)
+    };
+    if path.is_absolute() {
+        Ok(path)
+    } else {
+        std::env::current_dir()
+            .map(|cwd| cwd.join(path))
+            .map_err(|e| format!("cannot resolve {key}: {e}"))
+    }
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct Audio {
@@ -139,28 +165,7 @@ impl Default for Audio {
 
 impl Audio {
     pub fn download_directory(&self) -> Result<PathBuf, String> {
-        let dir = self.download_dir.as_str();
-        if dir.trim().is_empty() {
-            return Err("audio.download_dir must not be empty".into());
-        }
-        let path = if dir == "~" {
-            dirs::home_dir().ok_or("cannot determine home directory")?
-        } else if let Some(rest) = dir.strip_prefix("~/") {
-            dirs::home_dir()
-                .ok_or("cannot determine home directory")?
-                .join(rest.trim_start_matches('/'))
-        } else if dir.starts_with('~') {
-            return Err("audio.download_dir supports only ~ or ~/ for home expansion".into());
-        } else {
-            PathBuf::from(dir)
-        };
-        if path.is_absolute() {
-            Ok(path)
-        } else {
-            std::env::current_dir()
-                .map(|cwd| cwd.join(path))
-                .map_err(|e| format!("cannot resolve audio.download_dir: {e}"))
-        }
+        resolve_dir(&self.download_dir, "audio.download_dir")
     }
 
     /// Browser name for yt-dlp's --cookies-from-browser, if one is set.
@@ -186,6 +191,67 @@ impl Audio {
             (max, Some(d)) => d <= max.saturating_mul(60),
             (_, None) => false,
         }
+    }
+}
+
+/// Playing songs that are already on disk, see `local.rs`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct Local {
+    /// Scan the music folder and show it as a playlist.
+    pub enabled: bool,
+    /// The music folder. Empty means `audio.download_dir`.
+    pub dir: String,
+    /// Name of the playlist that lists the folder.
+    pub playlist: String,
+    /// Also look inside subfolders.
+    pub recursive: bool,
+    /// Play a song from disk when it is there, even if it came from a search.
+    pub prefer_local: bool,
+    /// File extensions that count as music (case-insensitive).
+    pub extensions: Vec<String>,
+}
+
+impl Default for Local {
+    fn default() -> Self {
+        Local {
+            enabled: true,
+            dir: String::new(),
+            playlist: "Local Files".into(),
+            recursive: true,
+            prefer_local: true,
+            extensions: ["opus", "webm", "m4a", "mp3", "flac", "ogg", "wav", "aac", "mka"]
+                .map(String::from)
+                .into(),
+        }
+    }
+}
+
+impl Local {
+    /// The folder to scan: `dir`, or the download directory when `dir` is empty.
+    pub fn directory(&self, audio: &Audio) -> Result<PathBuf, String> {
+        if self.dir.trim().is_empty() {
+            audio.download_directory()
+        } else {
+            resolve_dir(&self.dir, "local.dir")
+        }
+    }
+
+    pub fn playlist_name(&self) -> &str {
+        let name = self.playlist.trim();
+        if name.is_empty() {
+            "Local Files"
+        } else {
+            name
+        }
+    }
+
+    pub fn extension_set(&self) -> std::collections::HashSet<String> {
+        self.extensions
+            .iter()
+            .map(|e| e.trim().trim_start_matches('.').to_ascii_lowercase())
+            .filter(|e| !e.is_empty())
+            .collect()
     }
 }
 
@@ -218,6 +284,7 @@ pub struct Config {
     pub lastfm: Lastfm,
     pub listenbrainz: Listenbrainz,
     pub audio: Audio,
+    pub local: Local,
     pub keys: HashMap<String, Keys>,
     #[serde(skip)]
     pub keymap: Keymap,
@@ -308,6 +375,24 @@ download_dir = {download_dir}
 cookies_from_browser = \"{cookies}\"
 # The streaming client yt-dlp uses to fetch audio URLS.
 stream_client = \"{stream_client}\"
+
+[local]
+# Play songs that are already on disk, without touching the network, and list
+# them in an extra playlist (right after Liked Songs). Drift scans the folder
+# at startup and after downloads; `:scan` scans it again.
+enabled = true
+# The music folder. Empty means the audio download_dir above.
+dir = \"\"
+# Name of the playlist that lists the folder.
+playlist = \"Local Files\"
+# Also look inside subfolders.
+recursive = true
+# true:  songs found in the folder play from disk even when they come from a
+#        search, the queue or a playlist (offline, instant).
+# false: only the local playlist plays from disk; everything else streams.
+prefer_local = true
+# File extensions that count as music (case-insensitive).
+extensions = [\"opus\", \"webm\", \"m4a\", \"mp3\", \"flac\", \"ogg\", \"wav\", \"aac\", \"mka\"]
 
 [keys]
 # Remap keys here. Each line sets an action to one key or a list of keys and

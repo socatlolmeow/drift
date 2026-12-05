@@ -63,6 +63,8 @@ impl Discord {
     /// is paused or stopped
     pub fn update(&mut self, track: Option<&Track>, state: PlayState, position: f64) {
         let playing = !matches!(state, PlayState::Stopped | PlayState::Paused);
+        // local files have no cover or page to link to
+        let track = track.filter(|t| !crate::local::is_local_id(&t.id));
         let Some(track) = track.filter(|_| playing) else {
             if self.shown.take().is_some() {
                 let _ = self.tx.send(Msg::Clear);
