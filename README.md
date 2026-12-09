@@ -19,7 +19,7 @@ Search, queue and play music with no account, no login and no browser.
 </div>
 
 > [!NOTE]
-> Development will slow down because of mental health and other personal concerns. Thanks for understanding :3c 
+> Development will slow down because of mental health and other personal concerns. Thanks for understanding :3c
 
 <div align="center">
   <img src="https://github.com/socatlolmeow/drift/blob/main/examples/showcase.gif?raw=true" alt="Drift showcase" />
@@ -38,6 +38,7 @@ Press `Enter` to play, `a` to queue, `f` to like a song and `?` for every keybin
 ## Table of contents
 
 - [Features](#features)
+- [Platform support](#platform-support)
 - [Installation](#installation)
   - [Prebuilt binaries](#prebuilt-binaries)
   - [Arch Linux (AUR)](#arch-linux-aur)
@@ -45,15 +46,16 @@ Press `Enter` to play, `a` to queue, `f` to like a song and `?` for every keybin
   - [From source](#from-source)
   - [Nix](#nix)
   - [Installing mpv and yt-dlp manually](#installing-mpv-and-yt-dlp-manually)
-
+- [First run](#first-run)
 - [Usage](#usage)
   - [Shell completions](#shell-completions)
+- [Views and searching](#views-and-searching)
 - [Keybinds](#keybinds)
 - [Commands](#commands)
 - [Sleep timer](#sleep-timer)
 - [Liked songs](#liked-songs)
-- [Lyrics](#lyrics)
-- [MPRIS and playerctl](#mpris-and-playerctl)
+- [Lyrics and cover art](#lyrics-and-cover-art)
+- [Media keys and system controls](#media-keys-and-system-controls)
 - [Configuration](#configuration)
   - [Streaming or downloading](#streaming-or-downloading)
   - [Saving songs permanently](#saving-songs-permanently)
@@ -63,6 +65,7 @@ Press `Enter` to play, `a` to queue, `f` to like a song and `?` for every keybin
   - [ListenBrainz scrobbling](#listenbrainz-scrobbling)
   - [Custom keys](#custom-keys)
   - [Environment variables](#environment-variables)
+- [Where Drift keeps its files](#where-drift-keeps-its-files)
 - [Troubleshooting](#troubleshooting)
 - [Contributing](#contributing)
 - [License](#license)
@@ -71,18 +74,56 @@ Press `Enter` to play, `a` to queue, `f` to like a song and `?` for every keybin
 
 ## Features
 
-- **Vim-style keybinds:** `j`/`k`, `gg`/`ge`, counts like `5j`, and `:` for the command line
-- **Synced lyrics** in a side panel or fullscreen, with the current line filled in as it's sung, plus a cover art view with track details and progress
-- **Queue and playlists:** build a queue, save and reorder playlists, or import any YouTube / YouTube Music playlist by URL
-- **Liked Songs:** press `f` to heart a song. Liked songs get a ♥ everywhere and are collected in their own playlist
-- **Listening history:** Recently Played and Most Played tabs, with persistent play counts
+**Play and browse**
+
+- **Vim-style keybinds:** `j`/`k`, `gg`/`ge`, counts like `5j`, `Ctrl-d`/`Ctrl-u` for half pages, and `:` for a command line with Tab completion and history
+- **No account needed:** search YouTube Music for songs, albums and playlists, and play them straight away
+- **Fast starts:** stream URLs are cached for 4 hours and the next queued track is resolved while the current one plays
 - **Discovery:** `ga` for an artist's songs, `gs` for similar songs, `gb` for the album, and `:album` / `:playlist` to search for albums and playlists
-- **Song menu and command palette:** `G` for per-song actions, and `:` for commands like `:search`, `:seek`, `:vol` and `:import`, with completion and history
-- **Downloads:** save songs, albums or playlists as audio files
-- **Local files:** your music folder shows up as its own playlist and plays from disk, offline
+- **Song menu:** `G` opens per-song actions such as play next, queue, add to a playlist, like, download and track info
+- **Playback tools:** shuffle, repeat, playback speed from 0.25x to 4x, and a [sleep timer](#sleep-timer)
+
+**Your library**
+
+- **Queue and playlists:** build a queue, save, rename and reorder playlists, or import any YouTube / YouTube Music playlist by URL
+- **Liked Songs:** press `f` to heart a song. Liked songs get a ♥ everywhere and are collected in their own playlist
+- **Listening history:** Recently Played and Most Played views, with persistent play counts
 - **Session restore:** your queue and position come back the next time you start Drift
-- **Media keys and `playerctl`** on Linux (MPRIS), plus optional Discord rich presence and Last.fm and ListenBrainz scrobbling
-- **One TOML file** for volume, seek step, shuffle/repeat defaults, accent color, custom keybinds, audio streaming options and Discord rich presence
+
+**Lyrics and artwork**
+
+- **Synced lyrics** from LRCLIB in a side panel or fullscreen, with the current line filled in as it's sung
+- **Four fullscreen layouts:** lyrics, cover art and lyrics, a centered stage view and a wide card view
+- **Real cover art** in terminals that support the Kitty, iTerm2 or Sixel graphics protocols, with a colored half-block preview everywhere else
+
+**Offline and downloads**
+
+- **Downloads:** save songs, albums or playlists as audio files in their original format, no ffmpeg needed
+- **Local files:** your music folder shows up as its own playlist and plays from disk, offline. Songs you downloaded also play from disk wherever they appear
+
+**Integrations**
+
+- **Media keys and system controls** on Linux (MPRIS, works with `playerctl` and Waybar), macOS (Now Playing) and Windows (System Media Transport Controls)
+- **Discord rich presence** with cover art, a progress bar and a "Listen Along" button
+- **Last.fm and ListenBrainz scrobbling**, with "now playing" updates and an on-disk retry queue for scrobbles that couldn't be delivered
+
+**Setup and customization**
+
+- **First-run setup:** a short full-screen wizard writes your `config.toml` for you
+- **One TOML file** for volume, seek step, shuffle/repeat defaults, accent color, custom keybinds, audio options, local files and all integrations
+- **Remappable keys:** every main-view action can be rebound or unbound
+- **Shell completions** for bash, zsh, fish, elvish and PowerShell
+- **Built-in help:** a tabbed help screen (`?`) and `:help` for the commands
+
+## Platform support
+
+| Platform | How to get Drift | Media keys and system controls |
+| --- | --- | --- |
+| Linux (x86_64, ARM) | prebuilt binary, AUR, install script, Nix or source | MPRIS |
+| macOS (Intel, Apple Silicon) | prebuilt binary or source | Now Playing |
+| Windows | build from source (no prebuilt binary) | System Media Transport Controls |
+
+Drift needs [mpv](https://mpv.io/) and [yt-dlp](https://github.com/yt-dlp/yt-dlp) on every platform.
 
 ## Installation
 
@@ -127,7 +168,7 @@ cd drift
 
 ### From source
 
-Install the dependencies and [Rust](https://rustup.rs/), then:
+Install the dependencies and [Rust](https://rustup.rs/) 1.88 or newer, then:
 
 ```bash
 git clone https://github.com/socatlolmeow/drift.git
@@ -135,7 +176,7 @@ cd drift
 cargo install --path .
 ```
 
-This puts `drift` in `~/.cargo/bin/`, which is on your `$PATH` if you installed Rust with rustup.
+This puts `drift` in `~/.cargo/bin/`, which is on your `$PATH` if you installed Rust with rustup. This is also the way to get Drift on Windows.
 
 ### Nix
 
@@ -154,6 +195,19 @@ nix run github:socatlolmeow/drift
 | Arch | `sudo pacman -S mpv yt-dlp` |
 | Windows | `winget install mpv.net yt-dlp.yt-dlp` or `scoop install mpv yt-dlp` |
 
+## First run
+
+The first time you start Drift in a terminal without a `config.toml`, a short full-screen setup opens. It checks that `mpv` and `yt-dlp` are installed and then asks for:
+
+- the accent color and the starting volume
+- whether to restore your queue and position between sessions
+- streaming or downloading, and the download folder
+- browser cookies for yt-dlp, in case YouTube asks you to sign in
+- Last.fm, including the sign-in
+- Discord rich presence
+
+Every question has a default, and a review screen comes last. The setup writes `config.toml` and starts the player. Press `Esc` on the first screen to skip it. Drift then runs with the defaults and doesn't create a config file. Skipped parts, like ListenBrainz, can always be added by hand later, see [Configuration](#configuration).
+
 ## Usage
 
 ```bash
@@ -161,6 +215,8 @@ drift                    # start the player
 drift "daft punk"        # start with a search
 drift --check            # check that mpv and yt-dlp are installed
 drift --completions zsh  # print a shell completion script
+drift --lastfm-login     # sign in to Last.fm
+drift --lastfm-logout    # sign out of Last.fm
 drift --help
 drift --version
 ```
@@ -179,39 +235,87 @@ drift --completions fish > ~/.config/fish/completions/drift.fish
 
 For zsh, `~/.zfunc` must be in your `fpath` before `compinit` runs. Restart your shell afterwards.
 
+## Views and searching
+
+Drift has five views. `Tab` and `Shift-Tab` cycle through them, or jump straight to one:
+
+| View | Jump | What it shows |
+| --- | --- | --- |
+| Results | `gr` / `:results` | search results, or the songs of an artist, album or playlist you opened |
+| Queue | `gq` / `:queue` | what plays next. `Q` toggles a queue sidebar next to the other views |
+| Playlists | `gp` / `:playlists` | Liked Songs, Local Files and your saved playlists |
+| Recently Played | `gh` / `:recent` | songs you played lately |
+| Most Played | `gm` / `:mostplayed` | your songs ranked by play count |
+
+**Searching.** `/` opens the search box. Press `↑` / `↓` in it to switch between searching **songs**, **albums** and **playlists**. The box lists your recent searches, and `Ctrl-↑` / `Ctrl-↓` step through them. Picking an album or playlist opens its songs.
+
+**The command line.** `:` opens it. `Tab` and `Shift-Tab` (or `Ctrl-n` / `Ctrl-p`) complete commands, `↑` / `↓` browse earlier commands, `Ctrl-u` clears the line and `Ctrl-w` deletes the last word.
+
+**Help.** `?` opens a tabbed help screen with six pages: Start, Navigate, Playback, Library, Menus and Commands. Switch pages with `←` / `→`, `h` / `l`, `Tab` or `1` to `6`, and scroll with `j` / `k`.
+
 ## Keybinds
 
 These are the defaults. You can change them, see [Custom keys](#custom-keys).
 
+**Moving around**
+
 | Key | Action |
 | --- | --- |
 | `j` `k` / `↓` `↑` | move (counts work: `5j`) |
-| `gg` `ge` | jump to top / bottom (`5gg` goes to row 5) |
-| `Tab` `Shift-Tab` | cycle Results / Queue / Playlists |
-| `gr` `gq` `gp` | jump to Results / Queue / Playlists |
+| `Ctrl-d` `Ctrl-u` | half page down / up |
+| `Ctrl-f` `Ctrl-b` / `PgDn` `PgUp` | page down / up |
+| `gg` `ge` / `Home` `End` | jump to top / bottom (`5gg` goes to row 5) |
+| `Tab` `Shift-Tab` | cycle through the views |
+| `gr` `gq` `gp` `gh` `gm` | jump to Results / Queue / Playlists / Recently Played / Most Played |
+| `Q` | toggle the queue sidebar |
+| `/` `:` | search / command line |
+| `?` | help |
+| `q` | quit |
+
+**Playback**
+
+| Key | Action |
+| --- | --- |
 | `Enter` | play the selected song |
 | `Space` | pause / resume |
 | `n` `N` | next / previous track |
 | `h` `l` / `←` `→` | seek back / forward (counts: `6l`) |
 | `+` `-` | volume up / down |
 | `s` `r` | toggle shuffle / cycle repeat |
+
+**Queue and playlists**
+
+| Key | Action |
+| --- | --- |
 | `a` `A` `P` | queue the song / queue all results / play all results |
 | `dd` `x` | remove from queue or playlist |
 | `J` `K` | move a queue or playlist item down / up |
 | `f` | like / unlike the highlighted song (or the playing one) |
 | `G` | song menu |
+
+**Discovery**
+
+| Key | Action |
+| --- | --- |
 | `ga` | go to the artist |
 | `gs` | see similar songs |
 | `gb` | go to the album |
 | `gB` | save the album as a playlist |
+
+**Downloads**
+
+| Key | Action |
+| --- | --- |
 | `D` | download the current song |
 | `gd` | download the highlighted song |
 | `gD` | download the whole album, playlist, queue or loaded results |
+
+**Lyrics and fullscreen**
+
+| Key | Action |
+| --- | --- |
 | `L` | toggle the lyrics panel |
 | `F` | cycle fullscreen lyrics → cover art and lyrics → stage view → card view → player |
-| `/` `:` | search / command line |
-| `?` | help |
-| `q` | quit |
 
 ## Commands
 
@@ -229,21 +333,23 @@ Press `:` to open the command line. Most commands have short aliases (`:vol`, `:
 | `:sleep 30` `song` `off` | stop playback after 30 minutes or after the current song; `off` cancels |
 | `:shuffle` `:repeat [off\|all\|one]` | playback modes |
 | `:add [N]` `:addall` `:playall` | queue results |
-| `:download [current\|selected\|all]` | download audio files (defaults to the current song; alias `:dl`) |
-| `:scan` | rescan the music folder for local songs |
 | `:remove [N]` `:clear` | remove from the queue / clear it |
 | `:save name` `:load name` `:append name` | work with playlists |
 | `:save! name` | save and overwrite an existing playlist |
 | `:savealbum [name]` `:saveresults [name]` | save an album or the results directly as a playlist |
 | `:addto name` `:delpl name` | add a song to / delete a playlist |
+| `:rename "old" "new"` | rename a playlist |
 | `:like` `:unlike` | add the selected song to / remove it from Liked Songs |
 | `:import URL` | import a YouTube / YouTube Music playlist |
 | `:album [query]` | open the selected song's album, or search albums |
 | `:playlist query` | search YouTube Music playlists |
 | `:similar` | songs similar to the selected one (also `:radio`) |
 | `:artist` | songs by the selected song's artist |
-| `:results` `:queue` `:playlists` | switch view |
+| `:download [current\|selected\|all]` | download audio files (defaults to the current song; alias `:dl`) |
+| `:scan` | rescan the music folder for local songs |
+| `:results` `:queue` `:playlists` `:recent` `:mostplayed` | switch view |
 | `:lyrics` | toggle the lyrics panel |
+| `:help` | open the help |
 | `:quit` | quit |
 
 `:save` refuses to overwrite an existing playlist. Use `:save!` to replace it or `:append` to add to the end of it.
@@ -265,35 +371,43 @@ Press `f` on a song to like it. Press `f` again to unlike it. You can also use `
 
 Likes are stored with your other playlists, in `playlists.json`. Deleting the Liked Songs playlist removes all your likes. If you already have a playlist named exactly `Liked Songs`, Drift uses it as your likes list.
 
-## Lyrics
+## Lyrics and cover art
 
-Press `L` for a side panel (needs a terminal at least 70 columns wide). Press `F` to cycle through fullscreen lyrics, cover art and lyrics, the stage view, the card view, and back to the player. `Esc`, `q` or `L` also closes any fullscreen view.
+Press `L` for a side panel (needs a terminal at least 70 columns wide). Press `F` to cycle through the fullscreen views and back to the player. `Esc`, `q` or `L` also closes any fullscreen view.
 
-The cover view shows square artwork, the song title, artist and album, and a progress bar with elapsed and remaining time on the left. Lyrics appear on the right, with the current line kept near the middle and surrounding lines fading with distance. This view hides the bottom player bar to give the artwork and lyrics more room.
+| View | What you get |
+| --- | --- |
+| Lyrics panel (`L`) | lyrics in a side panel next to the song list |
+| Fullscreen lyrics | lyrics only |
+| Cover art and lyrics | square artwork, title, artist, album and a progress bar with elapsed and remaining time on the left, lyrics on the right |
+| Stage view | a centered "now playing poster": the cover on top, then the title (with its heart), artist, album and progress bar, and a small window of lyrics underneath. On short windows the cover is dropped first, then the lyric window shrinks |
+| Card view | the wide version: the cover on the left and, next to it, the playback state (playing, paused or loading), the title (with its heart on the right), artist, album, a small window of lyrics and the progress bar. It falls back to the stage view when the window is too small (roughly under 65 columns or 15 rows) |
 
-The stage view is a centered "now playing poster": the cover on top, then the title (with its heart), artist, album and progress bar, and a small window of lyrics underneath with the current line in the middle. Like the cover view it hides the bottom player bar. On short windows the cover is dropped first, then the lyric window shrinks.
+All the fullscreen views hide the bottom player bar to give the artwork and lyrics more room.
 
-The card view is the wide version: the cover on the left and, next to it, a "playback state (playing, paused or loading), the title (with its heart on the right), artist, album, a small window of lyrics and the progress bar. It also hides the bottom player bar, and falls back to the stage view when the window is too small (roughly under 65 columns or 15 rows).
-
-In the lyrics and cover views the current line gets bold, white text on a dark neutral band with extra breathing room, while nearby lines fade with distance. It fills in as it's sung. Songs without synced lyrics show plain text that you can scroll with `j`/`k`.
+The current line gets bold, white text on a dark neutral band with extra breathing room, while nearby lines fade with distance, and it fills in as it's sung. Songs without synced lyrics show plain text that you can scroll with `j`/`k`.
 
 All the fullscreen views keep playback controls available: `Space` to pause or resume, `h`/`l` or the arrow keys to seek, `n`/`N` to skip tracks, `+`/`-` for volume, `s` for shuffle, `r` to cycle repeat and `f` to like the song.
 
 Lyrics come from [LRCLIB](https://lrclib.net) and are only fetched while the panel or fullscreen view is open.
 
-Artwork comes from YouTube thumbnails and is only fetched when the cover view is open. Drift trims black bars and crops and resizes the image to 1000 × 1000 pixels. Terminals detected as supporting the Kitty or iTerm2 graphics protocol show the image directly; other terminals use colored half blocks for a rough preview. The cover is hidden in very short windows to leave room for track details.
+Artwork comes from YouTube thumbnails and is only fetched when a cover view is open. Drift trims black bars and crops and resizes the image to 1000 × 1000 pixels. Terminals that support the Kitty, iTerm2 or Sixel graphics protocols show the image directly; other terminals use colored half blocks for a rough preview. The cover is hidden in very short windows to leave room for track details.
 
-## MPRIS and playerctl
+## Media keys and system controls
 
-Drift registers as an MPRIS player on Linux, so your current song can appear in Waybar, your desktop's media controls and anything else that speaks MPRIS, and you can control playback with `playerctl` and your media keys.
+Drift shows up in your system's media controls, so the current song appears there and your media keys work:
 
-A step-by-step guide covers setup for Waybar and other status bars, media key bindings and troubleshooting.
+- **Linux:** Drift registers as an [MPRIS](https://specifications.freedesktop.org/mpris-spec/latest/) player. Waybar, your desktop's media widgets, `playerctl` and anything else that speaks MPRIS can see and control it.
+- **macOS:** Drift appears in the Now Playing center.
+- **Windows:** Drift uses the System Media Transport Controls.
+
+Nothing needs to be enabled in `config.toml`. On Linux, a step-by-step guide covers setup for Waybar and other status bars, media key bindings and troubleshooting.
 
 [![Read the MPRIS guide](https://img.shields.io/badge/Read%20the%20guide-MPRIS%20%26%20Waybar-blue?style=for-the-badge&logo=readthedocs&logoColor=white)](docs/mpris.md)
 
 ## Configuration
 
-Settings live in `config.toml` inside Drift's config directory (`~/.config/drift/` on Linux). Drift only reads the file and never rewrites it, so your comments are safe. Restart Drift after editing.
+Settings live in `config.toml` inside Drift's config directory (`~/.config/drift/` on Linux). Drift never rewrites an existing `config.toml`, so your comments are safe. The only thing that writes it is the [first-run setup](#first-run), and only when there is no file yet. Restart Drift after editing.
 
 ```toml
 [playback]
@@ -306,7 +420,7 @@ seek_step = 5.0
 volume_step = 5.0
 
 [artist]
-popular_first = false
+popular_first = false # list an artist's most popular songs first, then more below
 
 [ui]
 accent = "cyan"       # a color name or a hex value like "#FF8800"
@@ -319,7 +433,7 @@ api_key = ""          # set both to enable Last.fm scrobbling, then run `drift -
 api_secret = ""
 
 [listenbrainz]
-token = ""          # set this to enable ListenBrainz scrobbling
+token = ""            # set this to enable ListenBrainz scrobbling
 
 [local]
 enabled = true                 # scan the music folder and list it as a playlist
@@ -332,17 +446,20 @@ extensions = ["opus", "webm", "m4a", "mp3", "flac", "ogg", "wav", "aac", "mka"]
 [audio]
 download = false               # false: stream songs; true: download to the cache first
 download_max_minutes = 15      # with download = true, longer songs are still streamed (0 = no limit)
-download_dir = "~/Music/drift" # The directory where songs are saved.
+download_dir = "~/Music/drift" # the directory where songs are saved
 cookies_from_browser = ""      # e.g. "firefox" or "chrome"; passed to yt-dlp when YouTube blocks playback
-stream_from_client = ""        # e.g. "android_vr" - the client passed to yt-dlp to stream songs
+stream_client = ""             # e.g. "android_vr", the YouTube client yt-dlp uses to stream songs
 ```
 
-Keybinds go in a `[keys]` section, see [Custom keys](#custom-keys). If you already have a `config.toml` from an older version, add the `[audio]`, `[local]`, `[lastfm]` and `[listenbrainz]` sections by hand (a missing `[local]` section just uses the defaults), since Drift never rewrites the file.
+Accent color names are `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`, `gray`, `dark-gray`, `light-red`, `light-green`, `light-yellow`, `light-blue`, `light-magenta`, `light-cyan` and `white`.
+
+Keybinds go in a `[keys]` section, see [Custom keys](#custom-keys). If you already have a `config.toml` from an older version, add the `[audio]`, `[local]`, `[lastfm]` and `[listenbrainz]` sections by hand (a missing section just uses the defaults), since Drift never rewrites the file.
 
 ### Streaming or downloading
 
-By default Drift streams songs, so playback starts right away, even for hour-long tracks. With `download = true` songs are cached on disk first, and the next song in the queue is fetched in the background while the current one plays.
+By default Drift streams songs, so playback starts right away, even for hour-long tracks. It resolves streams with yt-dlp's `visionos` client, which is fast and needs no extra setup, caches the resolved URLs for 4 hours and resolves the next queued track while the current one plays. Set `stream_client` under `[audio]` to use a different client.
 
+With `download = true` songs are cached on disk first, and the next song in the queue is fetched in the background while the current one plays. Songs longer than `download_max_minutes` are still streamed.
 
 ### Saving songs permanently
 
@@ -373,7 +490,7 @@ Drift can play the audio files in your music folder without the network. By defa
 
 This is off by default.
 
-1. Create an application at https://discord.com/developers/applications.
+1. Create an application at https://discord.com/developers/applications. Its name is what Discord shows after "Listening to".
 2. Copy the Application ID into `client_id` under `[discord]` in `config.toml`.
 3. Restart Drift.
 
@@ -427,6 +544,7 @@ A key is a character (`"x"`, `"G"`, `"/"`), a name (`space`, `enter`, `esc`, `ta
 | `go_top` `go_bottom` | `gg` `home` / `ge` `end` |
 | `next_view` `prev_view` | `tab` / `backtab` |
 | `view_results` `view_queue` `view_playlists` | `gr` / `gq` / `gp` |
+| `view_recent` `view_most_played` | `gh` / `gm` |
 | `toggle_queue_sidebar` | `Q` |
 | `activate` | `enter` |
 | `pause` | `space` |
@@ -453,9 +571,26 @@ In the Playlists tab `seek_forward` opens the selected playlist, and `seek_back`
 
 | Variable | What it does |
 | --- | --- |
-| `DRIFT_CONFIG_DIR` | where Drift keeps `config.toml` and your playlists |
-| `DRIFT_STATE_DIR` | where Drift keeps the saved session |
+| `DRIFT_CONFIG_DIR` | where Drift keeps `config.toml`, your playlists and the Last.fm session |
+| `DRIFT_STATE_DIR` | where Drift keeps the saved session, history and scrobble queues |
 | `DRIFT_MPV_ARGS` | extra arguments passed to mpv |
+
+## Where Drift keeps its files
+
+On Linux the directories below are the defaults. On macOS and Windows Drift uses the platform's own config, cache and local data folders instead. Settings from the older `ytm-tui` folder are moved over automatically.
+
+| What | File | Directory |
+| --- | --- | --- |
+| Settings | `config.toml` | config (`~/.config/drift/`) |
+| Playlists and likes | `playlists.json` | config |
+| Last.fm session | `lastfm.json` | config |
+| Saved session | `session.json` | state (`~/.local/state/drift/`) |
+| Listening history | `history.json` | state |
+| Undelivered scrobbles | `lastfm_queue.json`, `listenbrainz_queue.json` | state |
+| Playback cache | `audio/` | cache (`~/.cache/drift/`) |
+| Downloads | your songs | `audio.download_dir` (`~/Music/drift`) |
+
+Back up `playlists.json` and `history.json` if you want to keep your library and play counts. Everything else can be recreated.
 
 ## Troubleshooting
 
@@ -463,32 +598,36 @@ In the Playlists tab `seek_forward` opens the selected playlist, and `seek_back`
 
 **Playback fails with "Sign in to confirm you're not a bot".** YouTube wants a login. Set `cookies_from_browser` under `[audio]` to a browser you're logged into YouTube with (for example `"firefox"`), then restart Drift. Updating yt-dlp also helps, since YouTube changes things often.
 
-**Songs are slow to start or fail to load.** Update yt-dlp first, since YouTube changes often. If it keeps happening, try setting `stream_from_client` under `[audio]` (for example `"android_vr"`) and restart Drift.
+**Songs are slow to start or fail to load.** Update yt-dlp first, since YouTube changes often. If it keeps happening, try setting `stream_client` under `[audio]` (for example `"android_vr"`) and restart Drift.
 
 **The lyrics panel doesn't show up.** It needs a terminal at least 70 columns wide. Make the window wider or use `F` for fullscreen lyrics.
 
-**Cover art looks blocky or is missing.** Press `F` twice from the player to open the cover view. A blocky preview means Drift couldn't detect Kitty or iTerm2 graphics support in your terminal. If you see "Cover art unavailable", the YouTube thumbnail couldn't be fetched or decoded. In very short windows, make the terminal taller to show the cover.
+**Cover art looks blocky or is missing.** Press `F` twice from the player to open the cover view. A blocky preview means Drift couldn't detect Kitty, iTerm2 or Sixel graphics support in your terminal. If you see "Cover art unavailable", the YouTube thumbnail couldn't be fetched or decoded. In very short windows, make the terminal taller to show the cover.
 
 **Plays don't show up on Last.fm.** Check that Drift didn't show a Last.fm message in the status line, that `api_key` and `api_secret` are both set, and that `drift --lastfm-login` succeeded. Songs shorter than 30 seconds are never scrobbled, and Last.fm can take a minute to show new plays.
 
 **Plays don't show up on ListenBrainz.** Check that Drift didn't show a ListenBrainz message in the status line and that the `token` under `[listenbrainz]` is your current user token. Songs shorter than 30 seconds are never scrobbled, and new listens can take a minute to appear.
 
+**Media keys or Waybar don't see Drift.** On Linux, check that a D-Bus session bus is running and follow the [MPRIS guide](docs/mpris.md).
+
 **`drift: command not found`.** Make sure `~/.cargo/bin` is in your `$PATH`.
 
 **`gb` opens the wrong album.** Drift looks albums up by album and artist name, so it can guess wrong, and the song needs album info to begin with. `:album <query>` lets you search for it yourself.
+
+**The first-run setup didn't open.** It only runs in an interactive terminal and only when there is no `config.toml`. Delete or move your config file to see it again.
 
 You can run several Drift windows at once. Only the first one restores and saves the session, and playlists saved from different windows are merged instead of overwritten.
 
 ## Contributing
 
-Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) before you start. To build and run the tests:
+Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [LLM policy](LLM_POLICY.md) before you start. To build and run the tests:
 
 ```bash
 cargo build
 cargo test
 ```
 
-Recent changes are listed in [CHANGELOG.md](CHANGELOG.md).
+Recent changes are listed in [CHANGELOG.md](CHANGELOG.md), and everyone who helped is in [CONTRIBUTORS.md](CONTRIBUTORS.md).
 
 ## License
 
