@@ -2916,10 +2916,17 @@ mod tests {
         tiny.draw(|f| draw(f, &mut app)).unwrap();
         key(&mut app, KeyCode::Esc);
         key(&mut app, KeyCode::Char('/'));
+        for c in "sec".chars() {
+            key(&mut app, KeyCode::Char(c));
+        }
         term.draw(|f| draw(f, &mut app)).unwrap();
-        assert!(text(&term).contains("Search YouTube Music"));
+        let s = text(&term);
+        assert!(s.contains("Second Song") && !s.contains("First Song"));
         tiny.draw(|f| draw(f, &mut app)).unwrap();
         key(&mut app, KeyCode::Esc);
+        term.draw(|f| draw(f, &mut app)).unwrap();
+        let s = text(&term);
+        assert!(s.contains("Second Song") && s.contains("First Song"));
 
         key(&mut app, KeyCode::Char('G'));
         term.draw(|f| draw(f, &mut app)).unwrap();
