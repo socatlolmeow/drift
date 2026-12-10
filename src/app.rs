@@ -13,6 +13,7 @@ use crate::config::{self, Audio, Config};
 use crate::cover;
 use crate::discord::Discord;
 use crate::download;
+use crate::filter::Query;
 use crate::history::History;
 use crate::keys::{Action, Key, Keymap, Lookup};
 use crate::local;
@@ -128,6 +129,7 @@ impl View {
 pub enum Mode {
     Normal,
     Command,
+    Filter,
     ArtistPick,
     CollectionPick,
     ConfirmDelete,
@@ -251,6 +253,15 @@ pub struct MenuItem {
 
 /// Ctrl held without Alt. Windows reports AltGr (needed for `@ \\ { [ ~` and
 /// friends on many layouts) as Ctrl+Alt, which must still count as typing.
+fn matching_rows<T>(items: &[T], keep: impl Fn(&T) -> bool) -> Vec<usize> {
+    items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| keep(item))
+        .map(|(row, _)| row)
+        .collect()
+}
+
 fn is_ctrl(key: &KeyEvent) -> bool {
     key.modifiers.contains(KeyModifiers::CONTROL) && !key.modifiers.contains(KeyModifiers::ALT)
 }
@@ -286,6 +297,7 @@ pub struct App {
 
     pub cmd_buf: String,
     pub cmd_search: bool,
+    pub filter_buf: String,
     pub search_kind: SearchKind,
     pub menu_items: Vec<MenuItem>,
     pub menu_sel: usize,
@@ -417,6 +429,7 @@ impl App {
             pl_state: TableState::default(),
             cmd_buf: String::new(),
             cmd_search: false,
+            filter_buf: String::new(),
             search_kind: SearchKind::Songs,
             menu_items: Vec::new(),
             menu_sel: 0,
@@ -639,27 +652,142 @@ impl App {
         self.states[self.view.idx()].selected().unwrap_or(0)
     }
 
-    fn set_selected(&mut self, i: usize) {
-        let len = self.cur_len();
-        let new = if len == 0 { None } else { Some(i.min(len - 1)) };
+    fn list_state(&mut self) -> &mut TableState {
         if self.in_playlist() {
-            self.pl_state.select(new);
+            &mut self.pl_state
         } else {
-            let idx = self.view.idx();
-            self.states[idx].select(new);
+            &mut self.states[self.view.idx()]
         }
+    }
+
+    fn set_selected(&mut self, i: usize) {
+        let rows = self.visible_rows();
+        let row = rows
+            .iter()
+            .copied()
+            .find(|&row| row >= i)
+            .or_else(|| rows.last().copied());
+        self.list_state().select(row);
+    }
+
+    fn select_position(&mut self, position: usize) {
+        let rows = self.visible_rows();
+        let last = rows.len().saturating_sub(1);
+        let row = rows.get(position.min(last)).copied();
+        self.list_state().select(row);
     }
 
     fn move_sel(&mut self, delta: isize) {
-        let len = self.cur_len();
-        if len == 0 {
+        let rows = self.visible_rows();
+        let Some(last) = rows.len().checked_sub(1) else {
+            return;
+        };
+        let at = rows.partition_point(|&row| row < self.selected());
+        let to = at.saturating_add_signed(delta).min(last);
+        self.list_state().select(Some(rows[to]));
+    }
+
+    pub fn filterable(&self) -> bool {
+        matches!(self.view, View::Queue | View::Playlists)
+    }
+
+    fn filter_query(&self) -> Option<Query> {
+        self.filterable()
+            .then(|| Query::parse(&self.filter_buf))
+            .flatten()
+    }
+
+    pub fn filter_active(&self) -> bool {
+        self.filter_query().is_some()
+    }
+
+    fn no_rows_shown(&self) -> bool {
+        self.filter_active() && self.visible_rows().is_empty()
+    }
+
+    fn open_tracks(&self) -> &[Track] {
+        self.open
+            .as_ref()
+            .and_then(|name| self.store.playlists.get(name))
+            .map_or(&[][..], Vec::as_slice)
+    }
+
+    pub fn visible_rows(&self) -> Vec<usize> {
+        let Some(query) = self.filter_query() else {
+            return (0..self.cur_len()).collect();
+        };
+        match self.view {
+            View::Playlists if self.in_playlist() => {
+                matching_rows(self.open_tracks(), |track| query.matches_track(track))
+            }
+            View::Playlists => {
+                matching_rows(&self.store.names(), |name| query.matches_text(name))
+            }
+            _ => matching_rows(&self.queue, |track| query.matches_track(track)),
+        }
+    }
+
+    fn refilter(&mut self) {
+        *self.list_state().offset_mut() = 0;
+        self.set_selected(0);
+    }
+
+    fn clear_filter(&mut self) {
+        if self.filter_buf.is_empty() {
             return;
         }
-        let new = (self.selected() as isize + delta).clamp(0, len as isize - 1);
-        self.set_selected(new as usize);
+        let keep = self.selected();
+        self.filter_buf.clear();
+        *self.list_state().offset_mut() = 0;
+        self.set_selected(keep);
+    }
+
+    fn key_filter(&mut self, key: KeyEvent) {
+        let ctrl = is_ctrl(&key);
+        match key.code {
+            KeyCode::Esc => {
+                self.clear_filter();
+                self.mode = Mode::Normal;
+            }
+            KeyCode::Enter => {
+                if !self.filter_active() {
+                    self.filter_buf.clear();
+                }
+                self.mode = Mode::Normal;
+            }
+            KeyCode::Backspace => {
+                if self.filter_buf.pop().is_none() {
+                    self.mode = Mode::Normal;
+                } else {
+                    self.refilter();
+                }
+            }
+            KeyCode::Char('u') if ctrl => {
+                self.filter_buf.clear();
+                self.refilter();
+            }
+            KeyCode::Char('w') if ctrl => {
+                let kept = self.filter_buf.trim_end().len();
+                let cut = self.filter_buf[..kept].rfind(' ').map_or(0, |i| i + 1);
+                self.filter_buf.truncate(cut);
+                self.refilter();
+            }
+            KeyCode::Down => self.move_sel(1),
+            KeyCode::Up => self.move_sel(-1),
+            KeyCode::Char('n') if ctrl => self.move_sel(1),
+            KeyCode::Char('p') if ctrl => self.move_sel(-1),
+            KeyCode::Char(c) if !ctrl => {
+                self.filter_buf.push(c);
+                self.refilter();
+            }
+            _ => {}
+        }
     }
 
     fn set_view(&mut self, v: View) {
+        if v != self.view {
+            self.clear_filter();
+        }
         if v != View::Playlists {
             self.open = None;
         }
@@ -700,6 +828,7 @@ impl App {
         match self.mode {
             Mode::Help => self.key_help(key),
             Mode::Command => self.key_command(key),
+            Mode::Filter => self.key_filter(key),
             Mode::ArtistPick => self.key_artist_pick(key),
             Mode::CollectionPick => self.key_collection_pick(key),
             Mode::ConfirmDelete => self.key_confirm_delete(key),
@@ -740,9 +869,18 @@ impl App {
     fn run_action(&mut self, action: Action, n: Option<usize>) {
         let times = n.unwrap_or(1);
 
+        if action == Action::Back && self.filter_active() {
+            return self.clear_filter();
+        }
+        let opens_playlist =
+            action == Action::SeekForward && self.view == View::Playlists && !self.in_playlist();
+        if self.no_rows_shown() && (action.needs_row() || opens_playlist) {
+            return;
+        }
+
         if self.view == View::Playlists {
             match action {
-                Action::SeekForward if !self.in_playlist() => {
+                Action::SeekForward if opens_playlist => {
                     return self.open_selected_playlist();
                 }
                 Action::SeekBack | Action::Back if self.in_playlist() => {
@@ -759,8 +897,10 @@ impl App {
             Action::PageUp => self.move_sel(-20),
             Action::MoveDown => self.move_sel(times as isize),
             Action::MoveUp => self.move_sel(-(times as isize)),
-            Action::GoTop => self.set_selected(n.map_or(0, |n| n.saturating_sub(1))),
-            Action::GoBottom => self.set_selected(n.map_or(usize::MAX, |n| n.saturating_sub(1))),
+            Action::GoTop => self.select_position(n.map_or(0, |n| n.saturating_sub(1))),
+            Action::GoBottom => {
+                self.select_position(n.map_or(usize::MAX, |n| n.saturating_sub(1)))
+            }
             Action::Menu => self.open_menu(),
             Action::Delete => self.delete_selected(),
 
@@ -797,6 +937,7 @@ impl App {
             Action::Shuffle => self.toggle_shuffle(),
             Action::Repeat => self.cycle_repeat(),
 
+            Action::Search if self.filterable() => self.mode = Mode::Filter,
             Action::Search => {
                 self.cmd_buf.clear();
                 self.cmd_search = true;
@@ -1523,6 +1664,9 @@ impl App {
     }
 
     pub fn run_command(&mut self, line: &str) {
+        if self.no_rows_shown() {
+            self.clear_filter();
+        }
         match command::parse(line) {
             Ok(Some(cmd)) => self.exec(cmd),
             Ok(None) => {}
@@ -3215,11 +3359,13 @@ impl App {
             return;
         };
         let len = self.store.playlists.get(&name).map_or(0, |l| l.len());
+        self.clear_filter();
         self.open = Some(name);
         self.pl_state.select(if len == 0 { None } else { Some(0) });
     }
 
     fn close_playlist(&mut self) {
+        self.clear_filter();
         self.open = None;
     }
 
@@ -3268,6 +3414,9 @@ impl App {
     }
 
     fn move_item(&mut self, dir: isize) {
+        if self.filter_active() {
+            return self.info("Clear the filter before reordering");
+        }
         if self.in_playlist() {
             return self.move_playlist_track(dir);
         }

@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Live list filter: `/` on the Queue or Playlists tab (and inside an open
+  playlist) narrows the rows as you type. `Enter` keeps the filter, `Esc` clears
+  it, and `↑`/`↓` move through the matches while typing
 - Local files: Drift scans your music folder (`[local] dir`, which defaults to
   `audio.download_dir`) at startup and after downloads, lists it in an extra
   playlist right after Liked Songs, and plays those files straight from disk,

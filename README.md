@@ -268,7 +268,7 @@ These are the defaults. You can change them, see [Custom keys](#custom-keys).
 | `Tab` `Shift-Tab` | cycle through the views |
 | `gr` `gq` `gp` `gh` `gm` | jump to Results / Queue / Playlists / Recently Played / Most Played |
 | `Q` | toggle the queue sidebar |
-| `/` `:` | search / command line |
+| `/` `:` | search (filter on Queue and Playlists) / command line |
 | `?` | help |
 | `q` | quit |
 

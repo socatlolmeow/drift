@@ -56,6 +56,26 @@ pub enum Action {
     Back,
 }
 
+impl Action {
+    pub fn needs_row(self) -> bool {
+        matches!(
+            self,
+            Action::Menu
+                | Action::Delete
+                | Action::Activate
+                | Action::Add
+                | Action::MoveItemDown
+                | Action::MoveItemUp
+                | Action::GoArtist
+                | Action::GoSimilar
+                | Action::GoAlbum
+                | Action::SaveAlbum
+                | Action::Like
+                | Action::DownloadSelected
+        )
+    }
+}
+
 const DEFAULTS: &[(&str, Action, &[&str])] = &[
     ("move_down", Action::MoveDown, &["j", "down"]),
     ("move_up", Action::MoveUp, &["k", "up"]),
