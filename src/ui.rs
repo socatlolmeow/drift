@@ -3,7 +3,9 @@ use std::collections::HashSet;
 use ratatui::layout::{Alignment, Constraint, Layout, Margin, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Cell, Clear, Paragraph, Row, Table, Wrap};
+use ratatui::widgets::{
+    Block, BorderType, Cell, Clear, Paragraph, Row, Table, TableState, Wrap,
+};
 use ratatui::Frame;
 
 use crate::app::{
@@ -243,14 +245,46 @@ fn heart_cell(liked: &HashSet<&str>, id: &str) -> Cell<'static> {
     }
 }
 
+fn count_label(shown: usize, total: usize) -> String {
+    if shown == total {
+        total.to_string()
+    } else {
+        format!("{shown}/{total}")
+    }
+}
+
+fn filter_line(app: &App) -> Option<Line<'static>> {
+    if !app.filter_active() && app.mode != Mode::Filter {
+        return None;
+    }
+    let accent = Style::new().fg(app.accent);
+    let tail = if app.mode == Mode::Filter {
+        Span::styled("█ ", accent)
+    } else {
+        Span::styled("  Esc clears ", dim())
+    };
+    Some(Line::from(vec![
+        Span::styled(" / ", accent),
+        Span::raw(app.filter_buf.clone()),
+        tail,
+    ]))
+}
+
+fn render_rows(f: &mut Frame, table: Table, area: Rect, state: &mut TableState, rows: &[usize]) {
+    let selected = state.selected();
+    state.select(selected.and_then(|row| rows.binary_search(&row).ok()));
+    f.render_stateful_widget(table, area, state);
+    state.select(selected);
+}
+
 fn track_rows<'a>(
-    tracks: &'a [Track],
+    tracks: impl IntoIterator<Item = &'a Track>,
     playing: Option<(&str, &'a str)>,
     show_album: bool,
     liked: &HashSet<&str>,
 ) -> Vec<Row<'a>> {
     tracks
-        .iter()
+        .into_iter()
         .enumerate()
         .map(|(i, t)| {
             let is_playing = playing.is_some_and(|(id, _)| id == t.id);
@@ -330,15 +364,22 @@ fn draw_tracks(f: &mut Frame, app: &mut App, area: Rect, view: View) {
         View::Queue => (&app.queue, " Queue ".to_string()),
         _ => (&app.results, format!(" {} ", app.results_title)),
     };
+    let rows = app.visible_rows();
     let mut block = Block::bordered()
-        .title(format!("{title}({}) ", tracks.len()))
+        .title(format!(
+            "{title}({}) ",
+            count_label(rows.len(), tracks.len())
+        ))
         .border_style(Style::new().fg(app.accent));
-    if !tracks.is_empty() {
+    if let Some(line) = filter_line(app) {
+        block = block.title_bottom(line);
+    } else if !tracks.is_empty() {
         let keys: &[(&str, &str)] = if view == View::Queue {
             &[
                 ("⏎", "play"),
                 ("x", "remove"),
                 ("J/K", "move"),
+                ("/", "filter"),
                 ("G", "menu"),
                 ("?", "help"),
             ]
@@ -372,11 +413,14 @@ fn draw_tracks(f: &mut Frame, app: &mut App, area: Rect, view: View) {
         };
         return empty_hint(f, block, area, hint);
     }
+    if rows.is_empty() {
+        return empty_hint(f, block, area, &["", "No matches."]);
+    }
     let liked = app.store.liked_ids();
-    let rows = track_rows(tracks, playing, show_album, &liked);
-    let table = track_table(rows, show_album, block, app.accent);
-    let idx = view.idx();
-    f.render_stateful_widget(table, area, &mut app.states[idx]);
+    let shown = rows.iter().map(|&row| &tracks[row]);
+    let table_rows = track_rows(shown, playing, show_album, &liked);
+    let table = track_table(table_rows, show_album, block, app.accent);
+    render_rows(f, table, area, &mut app.states[view.idx()], &rows);
 }
 
 fn clipped(text: &str, width: usize) -> String {
@@ -564,14 +608,18 @@ fn draw_open_playlist(f: &mut Frame, app: &mut App, area: Rect, name: &str) {
     let Some(tracks) = app.store.playlists.get(name) else {
         return;
     };
+    let rows = app.visible_rows();
     let mut block = Block::bordered()
-        .title(format!(" {name} ({}) ", tracks.len()))
+        .title(format!(" {name} ({}) ", count_label(rows.len(), tracks.len())))
         .border_style(Style::new().fg(app.accent));
-    if !tracks.is_empty() {
+    if let Some(line) = filter_line(app) {
+        block = block.title_bottom(line);
+    } else if !tracks.is_empty() {
         let keys = [
             ("⏎", "play"),
             ("a", "queue"),
             ("x", "remove"),
+            ("/", "filter"),
             ("G", "menu"),
             ("←", "back"),
         ];
@@ -591,11 +639,15 @@ fn draw_open_playlist(f: &mut Frame, app: &mut App, area: Rect, name: &str) {
             ],
         );
     }
+    if rows.is_empty() {
+        return empty_hint(f, block, area, &["", "No matches."]);
+    }
     let show_album = area.width >= 76;
     let liked = app.store.liked_ids();
-    let rows = track_rows(tracks, playing, show_album, &liked);
-    let table = track_table(rows, show_album, block, app.accent);
-    f.render_stateful_widget(table, area, &mut app.pl_state);
+    let shown = rows.iter().map(|&row| &tracks[row]);
+    let table_rows = track_rows(shown, playing, show_album, &liked);
+    let table = track_table(table_rows, show_album, block, app.accent);
+    render_rows(f, table, area, &mut app.pl_state, &rows);
 }
 
 fn draw_playlists(f: &mut Frame, app: &mut App, area: Rect) {
@@ -607,37 +659,45 @@ fn draw_playlists(f: &mut Frame, app: &mut App, area: Rect) {
     let [left, right] =
         Layout::horizontal([Constraint::Percentage(35), Constraint::Percentage(65)]).areas(area);
 
+    let rows = app.visible_rows();
     let mut block = Block::bordered()
-        .title(format!(" Playlists ({}) ", app.store.playlists.len()))
+        .title(format!(
+            " Playlists ({}) ",
+            count_label(rows.len(), app.store.playlists.len())
+        ))
         .border_style(Style::new().fg(app.accent));
-    if !app.store.playlists.is_empty() {
-        if let Some(h) = hints(&[("⏎", "load"), ("→", "open"), ("G", "menu")], left.width) {
+    if let Some(line) = filter_line(app) {
+        block = block.title_bottom(line);
+    } else if !app.store.playlists.is_empty() {
+        let keys = [("⏎", "load"), ("→", "open"), ("/", "filter"), ("G", "menu")];
+        if let Some(h) = hints(&keys, left.width) {
             block = block.title_bottom(h);
         }
     }
 
-    if app.store.playlists.is_empty() {
-        empty_hint(
-            f,
-            block,
-            left,
+    if rows.is_empty() {
+        let hint: &[&str] = if app.store.playlists.is_empty() {
             &[
                 "",
                 "No playlists yet.",
                 "Queue some songs, then",
                 ":save \"name\"",
-            ],
-        );
+            ]
+        } else {
+            &["", "No matches."]
+        };
+        empty_hint(f, block, left, hint);
         let b = Block::bordered().title(" Preview ").border_style(dim());
         f.render_widget(b, right);
         return;
     }
 
     let names = app.store.names();
-    let rows: Vec<Row> = names
+    let table_rows: Vec<Row> = rows
         .iter()
         .enumerate()
-        .map(|(i, &name)| {
+        .map(|(position, &row)| {
+            let name = names[row];
             let count = app.store.playlists.get(name).map_or(0, Vec::len);
             let name_cell = if name == LIKED_SONGS {
                 Cell::from(Line::from(vec![
@@ -648,14 +708,14 @@ fn draw_playlists(f: &mut Frame, app: &mut App, area: Rect) {
                 Cell::from(name)
             };
             Row::new(vec![
-                Cell::from(format!("{:>2}", i + 1)).style(dim()),
+                Cell::from(format!("{:>2}", position + 1)).style(dim()),
                 name_cell,
                 Cell::from(count.to_string()).style(dim()),
             ])
         })
         .collect();
     let table = Table::new(
-        rows,
+        table_rows,
         [
             Constraint::Length(3),
             Constraint::Fill(1),
@@ -666,7 +726,13 @@ fn draw_playlists(f: &mut Frame, app: &mut App, area: Rect) {
     .block(block)
     .row_highlight_style(selected_style(app.accent))
     .highlight_symbol(CURSOR);
-    f.render_stateful_widget(table, left, &mut app.states[View::Playlists.idx()]);
+    render_rows(
+        f,
+        table,
+        left,
+        &mut app.states[View::Playlists.idx()],
+        &rows,
+    );
 
     let sel = app.selected();
     let preview_block = Block::bordered().title(" Preview ").border_style(dim());
@@ -2102,7 +2168,7 @@ type HelpEntries = &'static [(&'static str, &'static str)];
 
 const HELP_START: HelpEntries = &[
     ("QUICK START", "#"),
-    ("/", "search for songs, albums or playlists"),
+    ("/", "search songs, or filter the Queue and playlists"),
     ("Enter", "play the selected row"),
     ("Space", "pause / resume"),
     ("a", "add the selected song to the queue"),
