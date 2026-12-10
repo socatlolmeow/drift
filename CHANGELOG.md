@@ -70,6 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Saving an album from a song now uses the song's own artist list when it has one.
 - The cover on the Discord Rich Presence now has no black bars like before.
+- Launching drift on the first time doesn't automatically create a config but runs the setup.
 
 ## [1.7.0] - 2026-11-15
 
