@@ -738,6 +738,7 @@ impl App {
         }
         let keep = self.selected();
         self.filter_buf.clear();
+        *self.list_state().offset_mut() = 0;
         self.set_selected(keep);
     }
 
