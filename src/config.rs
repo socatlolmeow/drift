@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
 use anyhow::Result;
@@ -431,20 +431,17 @@ extensions = [\"opus\", \"webm\", \"m4a\", \"mp3\", \"flac\", \"ogg\", \"wav\", 
     }
 
     pub fn load() -> (Config, Option<String>) {
-        let Ok(path) = Self::path() else {
-            return (Config::default(), None);
-        };
-        let text = match fs::read_to_string(&path) {
+        match Self::path() {
+            Ok(path) => Self::load_from(&path),
+            Err(_) => (Config::default(), None),
+        }
+    }
+
+    fn load_from(path: &Path) -> (Config, Option<String>) {
+        let text = match fs::read_to_string(path) {
             Ok(t) => t,
+	    // Doesn't create a config at first, runs the setup :3
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                let _ = Self::write(&Self::render(
-                    &Playback::default(),
-                    &Artist::default(),
-                    &Ui::default(),
-                    &Discord::default(),
-                    &Lastfm::default(),
-                    &Audio::default(),
-                ));
                 return (Config::default(), None);
             }
             Err(e) => {
@@ -468,7 +465,7 @@ extensions = [\"opus\", \"webm\", \"m4a\", \"mp3\", \"flac\", \"ogg\", \"wav\", 
             }
             Err(e) => {
                 let bak = path.with_extension("toml.bak");
-                let _ = fs::rename(&path, &bak);
+                let _ = fs::rename(path, &bak);
                 (
                     Config::default(),
                     Some(format!(
@@ -561,6 +558,18 @@ mod tests {
         assert_eq!(c.playback.seek_step, 5.0);
         assert!(c.playback.restore_session);
         assert!(!c.artist.popular_first);
+    }
+
+    #[test]
+    fn loading_a_missing_file_does_not_create_it() {
+        let dir = std::env::temp_dir().join(format!("drift-config-missing-{}", std::process::id()));
+        let path = dir.join("config.toml");
+        let _ = fs::remove_dir_all(&dir);
+
+        let (_, warning) = Config::load_from(&path);
+
+        assert!(warning.is_none());
+        assert!(!path.exists(), "first-run setup relies on the file being absent");
     }
 
     #[test]
