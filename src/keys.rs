@@ -76,6 +76,7 @@ impl Action {
     }
 }
 
+
 const DEFAULTS: &[(&str, Action, &[&str])] = &[
     ("move_down", Action::MoveDown, &["j", "down"]),
     ("move_up", Action::MoveUp, &["k", "up"]),

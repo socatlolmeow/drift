@@ -115,6 +115,28 @@ impl Listenbrainz {
     }
 }
 
+const DEFAULT_HOOK_TIMEOUT_SECS: u64 = 30;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default)]
+pub struct Hook {
+    pub event: String,
+    pub command: String,
+    pub args: Vec<String>,
+    pub timeout: u64,
+}
+
+impl Default for Hook {
+    fn default() -> Self {
+        Hook {
+            event: String::new(),
+            command: String::new(),
+            args: Vec::new(),
+            timeout: DEFAULT_HOOK_TIMEOUT_SECS,
+        }
+    }
+}
+
 /// Expand `~` and make a configured directory absolute. `key` names the
 /// setting in error messages.
 fn resolve_dir(dir: &str, key: &str) -> Result<PathBuf, String> {
@@ -285,6 +307,7 @@ pub struct Config {
     pub listenbrainz: Listenbrainz,
     pub audio: Audio,
     pub local: Local,
+    pub hooks: Vec<Hook>,
     pub keys: HashMap<String, Keys>,
     #[serde(skip)]
     pub keymap: Keymap,
@@ -393,6 +416,15 @@ recursive = true
 prefer_local = true
 # File extensions that count as music (case-insensitive).
 extensions = [\"opus\", \"webm\", \"m4a\", \"mp3\", \"flac\", \"ogg\", \"wav\", \"aac\", \"mka\"]
+
+# Run a program when something happens, for example a desktop notification when
+# a new song starts. Add one [[hooks]] block per program. {{name}} in args is
+# replaced by that value and is also passed to the program as DRIFT_NAME.
+# Events and values are listed in docs/hooks.md.
+# [[hooks]]
+# event = \"song_start\"
+# command = \"notify-send\"
+# args = [\"{{title}}\", \"{{artist}}\"]
 
 [keys]
 # Remap keys here. Each line sets an action to one key or a list of keys and
