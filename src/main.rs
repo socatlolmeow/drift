@@ -6,6 +6,7 @@ mod discord;
 mod download;
 mod filter;
 mod history;
+mod hooks;
 mod keys;
 mod lastfm;
 mod listenbrainz;

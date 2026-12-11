@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Event hooks. Add `[[hooks]]` blocks to `config.toml` to run a program when
+  something happens: `start`, `quit`, `song_start`, `song_end`, `pause`,
+  `resume`, `stop`, `like`, `unlike` or `download_finished`. Arguments can use
+  placeholders such as `{title}` and `{artist}`, and the same values are passed
+  as `DRIFT_*` environment variables. Hooks run without a shell on Linux, macOS
+  and Windows, are stopped after `timeout` seconds, and report failures in the
+  status line. See `docs/hooks.md`.
 - Live list filter: `/` on the Queue or Playlists tab (and inside an open
   playlist) narrows the rows as you type. `Enter` keeps the filter, `Esc` clears
   it, and `↑`/`↓` move through the matches while typing

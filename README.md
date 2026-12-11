@@ -63,6 +63,7 @@ Press `Enter` to play, `a` to queue, `f` to like a song and `?` for every keybin
   - [Discord rich presence](#discord-rich-presence)
   - [Last.fm scrobbling](#lastfm-scrobbling)
   - [ListenBrainz scrobbling](#listenbrainz-scrobbling)
+  - [Event hooks](#event-hooks)
   - [Custom keys](#custom-keys)
   - [Environment variables](#environment-variables)
 - [Where Drift keeps its files](#where-drift-keeps-its-files)
@@ -106,6 +107,7 @@ Press `Enter` to play, `a` to queue, `f` to like a song and `?` for every keybin
 - **Media keys and system controls** on Linux (MPRIS, works with `playerctl` and Waybar), macOS (Now Playing) and Windows (System Media Transport Controls)
 - **Discord rich presence** with cover art, a progress bar and a "Listen Along" button
 - **Last.fm and ListenBrainz scrobbling**, with "now playing" updates and an on-disk retry queue for scrobbles that couldn't be delivered
+- **Event hooks:** run any program when a song starts or ends, playback pauses or stops, a song is liked, a download finishes and more, on Linux, macOS and Windows
 
 **Setup and customization**
 
@@ -520,6 +522,19 @@ This is off by default, and it can run next to Last.fm. ListenBrainz has no appl
 Plays are judged by the same rules as for Last.fm (see above) and the current song is sent as "now playing" when it starts. The song's duration is included when it is known.
 
 Requests run in the background. Scrobbles that cannot be delivered are kept in `listenbrainz_queue.json` in the state directory and retried with backoff, also after a restart. ListenBrainz accepts listens of any age, so they are kept until delivered. The token gives access to your listens, so keep `config.toml` private. If ListenBrainz rejects the token, Drift shows a message and stops sending until you restart it with a working token.
+
+### Event hooks
+
+Drift can run a program whenever something happens, such as a desktop notification when a new song starts. Add one `[[hooks]]` block to `config.toml` for each program:
+
+```toml
+[[hooks]]
+event = "song_start"
+command = "notify-send"
+args = ["{title}", "{artist}"]
+```
+
+[![Read the hooks guide](https://img.shields.io/badge/Read%20the%20guide-Event%20hooks-blue?style=for-the-badge&logo=readthedocs&logoColor=white)](docs/hooks.md)
 
 ### Custom keys
 

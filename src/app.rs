@@ -12,6 +12,7 @@ use crate::command::{self, Amount, Command, DownloadTarget, SleepArg, COMMAND_NA
 use crate::config::{self, Audio, Config};
 use crate::cover;
 use crate::discord::Discord;
+use crate::hooks::{Context, Event, Hooks};
 use crate::download;
 use crate::filter::Query;
 use crate::history::History;
@@ -32,6 +33,7 @@ pub enum AppEvent {
     Player(u64, PlayerEvent),
     /// a message from a scrobbling worker thread worth showing
     Scrobble(String),
+    Hook(String),
     Results {
         id: u64,
         title: String,
@@ -360,6 +362,8 @@ pub struct App {
     mpris: Option<Mpris>,
     discord: Option<Discord>,
     scrobbler: Option<Scrobbler>,
+    hooks: Hooks,
+    hooked_state: PlayState,
     owns_session: bool,
     keymap: Keymap,
     seek_step: f64,
@@ -391,10 +395,17 @@ impl App {
         let (history_data, history_warning) = History::load();
         let p = cfg.playback;
         let local_warning = local::refresh(&mut store, &cfg.local, &cfg.audio).err();
+        let (hooks, hooks_warning) = {
+            let t = tx.clone();
+            Hooks::new(&cfg.hooks, move |msg| {
+                let _ = t.send(AppEvent::Hook(msg));
+            })
+        };
         let warning = cfg_warning
             .or(store_warning)
             .or(history_warning)
-            .or(local_warning);
+            .or(local_warning)
+            .or(hooks_warning);
         let seed = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos() as u64)
@@ -491,6 +502,8 @@ impl App {
             mpris,
             discord,
             scrobbler,
+            hooks,
+            hooked_state: PlayState::Stopped,
             owns_session,
             seek_step: p.seek_step,
             volume_step: p.volume_step,
@@ -526,10 +539,38 @@ impl App {
             Some(w) => app.error(w),
             None => app.info("Hello! Press / to search, and ? for help"),
         }
+        app.hooks.fire(Event::Start, app.hook_context(None));
         app
     }
 
+    fn hook_context(&self, track: Option<&Track>) -> Context {
+        Context::default()
+            .track(track)
+            .var("position", (self.position.max(0.0) as u64).to_string())
+            .var("volume", self.volume.to_string())
+    }
+
+    fn fire_hook(&self, event: Event) {
+        self.hooks.fire(event, self.hook_context(self.now_track()));
+    }
+
+    fn sync_hooks(&mut self) {
+        let previous = std::mem::replace(&mut self.hooked_state, self.play_state);
+        let event = match (previous, self.play_state) {
+            (PlayState::Playing, PlayState::Paused) => Event::Pause,
+            (PlayState::Paused, PlayState::Playing) => Event::Resume,
+            (
+                PlayState::Playing | PlayState::Paused | PlayState::Loading,
+                PlayState::Stopped,
+            ) => Event::Stop,
+            _ => return,
+        };
+        self.fire_hook(event);
+    }
+
     pub fn shutdown(&mut self) {
+        self.hooks
+            .fire_and_wait(Event::Quit, self.hook_context(self.now_track()));
         if let Err(e) = self.save_session(true) {
             eprintln!("drift: could not save session: {e:#}");
         }
@@ -588,6 +629,7 @@ impl App {
         self.sync_mpris();
         self.sync_discord();
         self.sync_scrobbler();
+        self.sync_hooks();
         self.check_sleep();
         /* open the picker once nothing else is being typed, so keys aren't hijacked */
         if self.mode == Mode::Normal && !self.picks.is_empty() {
@@ -2116,7 +2158,7 @@ impl App {
 
     pub fn on_event(&mut self, ev: AppEvent) {
         match ev {
-            AppEvent::Scrobble(msg) => self.error(msg),
+            AppEvent::Scrobble(msg) | AppEvent::Hook(msg) => self.error(msg),
             AppEvent::Results { id, title, result } => {
                 if id != self.search_id {
                     return;
@@ -2199,6 +2241,16 @@ impl App {
                 self.download_status = None;
                 // new files may now be playable from disk
                 let _ = self.rescan_local();
+                let context = self
+                    .hook_context(None)
+                    .var("directory", directory.display().to_string());
+                let context = match &result {
+                    Ok(summary) => context
+                        .var("saved", summary.saved.to_string())
+                        .var("failed", summary.failed.to_string()),
+                    Err(error) => context.var("error", error.as_str()),
+                };
+                self.hooks.fire(Event::DownloadFinished, context);
                 match result {
                     Ok(summary) if summary.failed == 0 => self.info(format!(
                         "Saved {} songs to {} (existing files kept)",
@@ -2368,6 +2420,7 @@ impl App {
                 self.play_state = PlayState::Playing;
                 self.fail_streak = 0;
                 self.record_play();
+                self.fire_hook(Event::SongStart);
                 self.prefetch_next();
                 if let Some((id, pos)) = self.resume.take() {
                     let ok = self.now_track().is_some_and(|t| {
@@ -2381,6 +2434,7 @@ impl App {
             }
             PlayerEvent::EndOfFile => {
                 if self.play_state != PlayState::Stopped {
+                    self.fire_hook(Event::SongEnd);
                     if self.sleep == Some(Sleep::AfterSong) {
                         self.stop_playback();
                         self.info("Sleep timer: playback stopped");
@@ -3277,6 +3331,8 @@ impl App {
         let had_list = self.store.playlists.contains_key(LIKED_SONGS);
         self.store.set_liked(&track, want);
         if self.persist() {
+            let event = if want { Event::Like } else { Event::Unlike };
+            self.hooks.fire(event, self.hook_context(Some(&track)));
             let label = track.label();
             self.info(if want {
                 format!("Liked {label}")
