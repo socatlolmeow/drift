@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A second screen layout. `:layout 2` (or `Ctrl-L`, or `layout = 2` under
+  `[ui]` in `config.toml`) switches to a grid of thin-bordered panels: player
+  with the progress along its bottom border, centered tabs, an
+  artist/title/album/time table, lyrics and cover art on the right, a
+  visualizer, and a status bar with the mode and the song count and length of
+  the list. `:layout 1` goes back to the classic layout. See the README.
 - Event hooks. Add `[[hooks]]` blocks to `config.toml` to run a program when
   something happens: `start`, `quit`, `song_start`, `song_end`, `pause`,
   `resume`, `stop`, `like`, `unlike` or `download_finished`. Arguments can use

@@ -33,8 +33,8 @@ use clap::{CommandFactory, Parser};
 use clap_complete::Shell;
 use ratatui::crossterm::cursor::{MoveTo, RestorePosition, SavePosition};
 use ratatui::crossterm::event::{self, Event};
-use ratatui::crossterm::style::Print;
 use ratatui::crossterm::queue;
+use ratatui::crossterm::style::Print;
 use ratatui::DefaultTerminal;
 
 use app::{App, AppEvent};

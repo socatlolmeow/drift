@@ -242,9 +242,11 @@ impl Default for Local {
             playlist: "Local Files".into(),
             recursive: true,
             prefer_local: true,
-            extensions: ["opus", "webm", "m4a", "mp3", "flac", "ogg", "wav", "aac", "mka"]
-                .map(String::from)
-                .into(),
+            extensions: [
+                "opus", "webm", "m4a", "mp3", "flac", "ogg", "wav", "aac", "mka",
+            ]
+            .map(String::from)
+            .into(),
         }
     }
 }
@@ -286,13 +288,30 @@ fn default_accent() -> Color {
 pub struct Ui {
     #[serde(deserialize_with = "deserialize_color")]
     pub accent: Color,
+    pub layout: u8,
 }
 
 impl Default for Ui {
     fn default() -> Self {
         Ui {
             accent: default_accent(),
+            layout: 1,
         }
+    }
+}
+
+impl Ui {
+    pub const LAYOUTS: [u8; 2] = [1, 2];
+
+    fn sanitize(&mut self) -> Option<String> {
+        if Self::LAYOUTS.contains(&self.layout) {
+            return None;
+        }
+        let bad = self.layout;
+        self.layout = Ui::default().layout;
+        Some(format!(
+            "config.toml [ui]: layout must be 1 or 2, got {bad}; using layout 1"
+        ))
     }
 }
 
@@ -364,6 +383,10 @@ popular_first = {popular}
 #               light-cyan, white
 # Or use a hex value: \"#FF8800\"
 accent = \"{accent}\"
+# Screen layout. 1 is the classic list with a player bar at the bottom.
+# 2 is a panel grid: player on top, queue table, lyrics and cover on the right,
+# visualizer and status bar below. Switch while running with :layout 1 or :layout 2.
+layout = {layout}
 
 [discord]
 # Show the current song in your Discord status. Create an application at
@@ -447,6 +470,7 @@ extensions = [\"opus\", \"webm\", \"m4a\", \"mp3\", \"flac\", \"ogg\", \"wav\", 
             vstep = p.volume_step,
             popular = a.popular_first,
             accent = accent,
+            layout = u.layout,
             client_id = d.client_id,
             lastfm_key = toml::Value::String(l.api_key.clone()),
             lastfm_secret = toml::Value::String(l.api_secret.clone()),
@@ -472,7 +496,7 @@ extensions = [\"opus\", \"webm\", \"m4a\", \"mp3\", \"flac\", \"ogg\", \"wav\", 
     fn load_from(path: &Path) -> (Config, Option<String>) {
         let text = match fs::read_to_string(path) {
             Ok(t) => t,
-	    // Doesn't create a config at first, runs the setup :3
+            // Doesn't create a config at first, runs the setup :3
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 return (Config::default(), None);
             }
@@ -486,13 +510,15 @@ extensions = [\"opus\", \"webm\", \"m4a\", \"mp3\", \"flac\", \"ogg\", \"wav\", 
         match toml::from_str::<Config>(&text) {
             Ok(mut c) => {
                 c.playback.sanitize();
-                let warning = match Keymap::build(&c.keys) {
+                let layout_warning = c.ui.sanitize();
+                let keys_warning = match Keymap::build(&c.keys) {
                     Ok(keymap) => {
                         c.keymap = keymap;
                         None
                     }
                     Err(e) => Some(format!("config.toml [keys]: {e}; using default keys")),
                 };
+                let warning = keys_warning.or(layout_warning);
                 (c, warning)
             }
             Err(e) => {
@@ -601,7 +627,10 @@ mod tests {
         let (_, warning) = Config::load_from(&path);
 
         assert!(warning.is_none());
-        assert!(!path.exists(), "first-run setup relies on the file being absent");
+        assert!(
+            !path.exists(),
+            "first-run setup relies on the file being absent"
+        );
     }
 
     #[test]
@@ -662,6 +691,7 @@ mod tests {
         // Roundtrip: render then parse
         let u = Ui {
             accent: Color::Blue,
+            ..Ui::default()
         };
         let text = Config::render(
             &Playback::default(),
@@ -673,6 +703,37 @@ mod tests {
         );
         let c: Config = toml::from_str(&text).unwrap();
         assert_eq!(c.ui.accent, Color::Blue);
+    }
+
+    #[test]
+    fn layout_setting() {
+        let c: Config = toml::from_str("").unwrap();
+        assert_eq!(c.ui.layout, 1);
+        let c: Config = toml::from_str("[ui]\nlayout = 2").unwrap();
+        assert_eq!(c.ui.layout, 2);
+
+        let mut ui = Ui {
+            layout: 7,
+            ..Ui::default()
+        };
+        assert!(ui.sanitize().is_some());
+        assert_eq!(ui.layout, 1);
+        assert!(ui.sanitize().is_none());
+
+        let ui = Ui {
+            layout: 2,
+            ..Ui::default()
+        };
+        let text = Config::render(
+            &Playback::default(),
+            &Artist::default(),
+            &ui,
+            &Discord::default(),
+            &Lastfm::default(),
+            &Audio::default(),
+        );
+        let c: Config = toml::from_str(&text).unwrap();
+        assert_eq!(c.ui.layout, 2);
     }
 
     #[test]

@@ -42,6 +42,7 @@ pub enum Action {
     Search,
     Command,
     LyricsPanel,
+    ToggleLayout,
     Lyrics,
     GoArtist,
     GoSimilar,
@@ -75,7 +76,6 @@ impl Action {
         )
     }
 }
-
 
 const DEFAULTS: &[(&str, Action, &[&str])] = &[
     ("move_down", Action::MoveDown, &["j", "down"]),
@@ -114,6 +114,7 @@ const DEFAULTS: &[(&str, Action, &[&str])] = &[
     ("search", Action::Search, &["/"]),
     ("command", Action::Command, &[":"]),
     ("lyrics_panel", Action::LyricsPanel, &["L"]),
+    ("toggle_layout", Action::ToggleLayout, &["ctrl+l"]),
     ("lyrics", Action::Lyrics, &["F"]),
     ("go_artist", Action::GoArtist, &["ga"]),
     ("go_similar", Action::GoSimilar, &["gs"]),

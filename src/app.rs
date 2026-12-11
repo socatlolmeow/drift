@@ -12,10 +12,10 @@ use crate::command::{self, Amount, Command, DownloadTarget, SleepArg, COMMAND_NA
 use crate::config::{self, Audio, Config};
 use crate::cover;
 use crate::discord::Discord;
-use crate::hooks::{Context, Event, Hooks};
 use crate::download;
 use crate::filter::Query;
 use crate::history::History;
+use crate::hooks::{Context, Event, Hooks};
 use crate::keys::{Action, Key, Keymap, Lookup};
 use crate::local;
 use crate::lyrics::{self, Lyrics};
@@ -342,6 +342,7 @@ pub struct App {
     pub shuffle: bool,
     pub repeat: RepeatMode,
     pub accent: ratatui::style::Color,
+    pub layout: u8,
     played: HashSet<usize>,
     radio_played: HashSet<usize>,
     resume_radio: bool,
@@ -482,6 +483,7 @@ impl App {
             shuffle: p.shuffle,
             repeat: p.repeat,
             accent: cfg.ui.accent,
+            layout: cfg.ui.layout,
             played: HashSet::new(),
             radio_played: HashSet::new(),
             resume_radio: false,
@@ -559,10 +561,9 @@ impl App {
         let event = match (previous, self.play_state) {
             (PlayState::Playing, PlayState::Paused) => Event::Pause,
             (PlayState::Paused, PlayState::Playing) => Event::Resume,
-            (
-                PlayState::Playing | PlayState::Paused | PlayState::Loading,
-                PlayState::Stopped,
-            ) => Event::Stop,
+            (PlayState::Playing | PlayState::Paused | PlayState::Loading, PlayState::Stopped) => {
+                Event::Stop
+            }
             _ => return,
         };
         self.fire_hook(event);
@@ -762,9 +763,7 @@ impl App {
             View::Playlists if self.in_playlist() => {
                 matching_rows(self.open_tracks(), |track| query.matches_track(track))
             }
-            View::Playlists => {
-                matching_rows(&self.store.names(), |name| query.matches_text(name))
-            }
+            View::Playlists => matching_rows(&self.store.names(), |name| query.matches_text(name)),
             _ => matching_rows(&self.queue, |track| query.matches_track(track)),
         }
     }
@@ -849,8 +848,18 @@ impl App {
         self.current.and_then(|i| self.queue.get(i))
     }
 
-    pub fn screen_key(&self) -> (Mode, View, bool) {
-        (self.mode, self.view, self.lyrics_panel)
+    pub fn screen_key(&self) -> (Mode, View, bool, u8) {
+        (self.mode, self.view, self.lyrics_panel, self.layout)
+    }
+
+    pub fn panel_layout(&self) -> bool {
+        self.layout == 2 && !self.mode.is_lyrics()
+    }
+
+    fn set_layout(&mut self, layout: Option<u8>) {
+        let layout = layout.unwrap_or(if self.layout == 1 { 2 } else { 1 });
+        self.layout = layout;
+        self.info(format!("Layout {layout}"));
     }
 
     pub fn set_image_picker(&mut self, picker: Picker) {
@@ -940,9 +949,7 @@ impl App {
             Action::MoveDown => self.move_sel(times as isize),
             Action::MoveUp => self.move_sel(-(times as isize)),
             Action::GoTop => self.select_position(n.map_or(0, |n| n.saturating_sub(1))),
-            Action::GoBottom => {
-                self.select_position(n.map_or(usize::MAX, |n| n.saturating_sub(1)))
-            }
+            Action::GoBottom => self.select_position(n.map_or(usize::MAX, |n| n.saturating_sub(1))),
             Action::Menu => self.open_menu(),
             Action::Delete => self.delete_selected(),
 
@@ -992,6 +999,7 @@ impl App {
                 self.enter_command_mode();
             }
             Action::LyricsPanel => self.lyrics_panel = !self.lyrics_panel,
+            Action::ToggleLayout => self.set_layout(None),
             Action::Lyrics => self.open_lyrics(),
             Action::GoArtist => self.go_to_artist(),
             Action::GoSimilar => self.go_similar(),
@@ -1431,7 +1439,7 @@ impl App {
     }
 
     fn sync_lyrics(&mut self) {
-        if !self.lyrics_panel && !self.mode.is_lyrics() {
+        if !self.lyrics_panel && !self.mode.is_lyrics() && !self.panel_layout() {
             return;
         }
         let Some(track) = self
@@ -1458,7 +1466,9 @@ impl App {
     }
 
     fn sync_cover(&mut self) {
-        if !self.mode.shows_cover() || self.play_state == PlayState::Stopped {
+        if !(self.mode.shows_cover() || self.panel_layout())
+            || self.play_state == PlayState::Stopped
+        {
             return;
         }
         let Some(id) = self.now_track().map(|track| track.id.clone()) else {
@@ -1797,6 +1807,7 @@ impl App {
             Command::Album(None) => self.go_album(),
             Command::PlaylistSearch(q) => self.start_collection_search(q, Kind::Playlist),
             Command::Lyrics => self.lyrics_panel = !self.lyrics_panel,
+            Command::Layout(layout) => self.set_layout(layout),
             Command::Scan => self.scan_command(),
             Command::Help => self.open_help(),
         }
@@ -3207,7 +3218,8 @@ impl App {
     /// `:scan`
     fn scan_command(&mut self) {
         if !self.local.enabled {
-            return self.error("Local files are off; set enabled = true under [local] in config.toml");
+            return self
+                .error("Local files are off; set enabled = true under [local] in config.toml");
         }
         match self.rescan_local() {
             Ok(0) => {

@@ -3,9 +3,7 @@ use std::collections::HashSet;
 use ratatui::layout::{Alignment, Constraint, Layout, Margin, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{
-    Block, BorderType, Cell, Clear, Paragraph, Row, Table, TableState, Wrap,
-};
+use ratatui::widgets::{Block, BorderType, Cell, Clear, Paragraph, Row, Table, TableState, Wrap};
 use ratatui::Frame;
 
 use crate::app::{
@@ -27,6 +25,7 @@ enum LyricsLayout {
     Cover,
     Stage,
     Card,
+    Side,
 }
 
 const SPINNER: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -63,6 +62,11 @@ fn dim() -> Style {
 pub fn draw(f: &mut Frame, app: &mut App) {
     app.sixel = None;
     let area = f.area();
+    if app.panel_layout() {
+        draw_panels(f, app, area);
+        draw_overlays(f, app, area);
+        return;
+    }
     let artwork_mode = app.mode.shows_cover();
     let [top, body, playing] = Layout::vertical([
         Constraint::Length(1),
@@ -120,6 +124,13 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if !artwork_mode {
         draw_now_playing(f, app, playing);
     }
+    draw_overlays(f, app, area);
+    if !artwork_mode {
+        draw_toast(f, app, body);
+    }
+}
+
+fn draw_overlays(f: &mut Frame, app: &mut App, area: Rect) {
     if app.mode == Mode::Command {
         draw_palette(f, app, area);
     }
@@ -141,8 +152,343 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.mode == Mode::Info {
         draw_info(f, app, area);
     }
-    if !artwork_mode {
-        draw_toast(f, app, body);
+}
+
+fn panel_block() -> Block<'static> {
+    Block::bordered().border_style(dim())
+}
+
+fn draw_panels(f: &mut Frame, app: &mut App, area: Rect) {
+    let [top, tabs, body, foot] = Layout::vertical([
+        Constraint::Length(3),
+        Constraint::Length(1),
+        Constraint::Min(3),
+        Constraint::Length(1),
+    ])
+    .areas(area);
+    draw_panel_player(f, app, top);
+    draw_panel_tabs(f, app, tabs);
+
+    let (main, side) = if body.width >= 90 {
+        let [main, side] =
+            Layout::horizontal([Constraint::Percentage(70), Constraint::Percentage(30)])
+                .areas(body);
+        (main, Some(side))
+    } else {
+        (body, None)
+    };
+    let vis_height = if body.height >= 18 {
+        (body.height / 4).clamp(5, 9)
+    } else {
+        0
+    };
+    let [list, vis] =
+        Layout::vertical([Constraint::Min(3), Constraint::Length(vis_height)]).areas(main);
+    match app.view {
+        View::Results => draw_tracks(f, app, list, View::Results),
+        View::Queue => draw_tracks(f, app, list, View::Queue),
+        View::Playlists => draw_playlists(f, app, list),
+        View::RecentlyPlayed => draw_history(f, app, list, false),
+        View::MostPlayed => draw_history(f, app, list, true),
+    }
+    if vis_height > 0 {
+        draw_visualizer(f, app, vis);
+    }
+    if let Some(side) = side {
+        draw_panel_side(f, app, side);
+    }
+    draw_panel_footer(f, app, foot);
+}
+
+fn draw_panel_player(f: &mut Frame, app: &App, area: Rect) {
+    let block = panel_block();
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    if inner.width < 4 || inner.height == 0 {
+        return;
+    }
+
+    let track = app.now_track();
+    let active = app.play_state != PlayState::Stopped;
+    let duration = track.map_or(0.0, |t| track_duration(app, t));
+
+    let (glyph, glyph_style) = match app.play_state {
+        PlayState::Playing => ("▶", Style::new().fg(app.accent)),
+        PlayState::Paused => ("⏸", Style::new().fg(Color::Yellow)),
+        PlayState::Loading => (
+            SPINNER[app.tick % SPINNER.len()],
+            Style::new().fg(Color::Yellow),
+        ),
+        _ => ("■", dim()),
+    };
+    let mut left = vec![
+        Span::raw(" "),
+        Span::styled(glyph, glyph_style),
+        Span::raw(" "),
+    ];
+    if active {
+        left.push(Span::styled(
+            fmt_time(app.position),
+            Style::new().fg(Color::Gray),
+        ));
+        left.push(Span::styled(" / ", dim()));
+        left.push(Span::styled(
+            if duration > 0.0 {
+                fmt_time(duration)
+            } else {
+                "--:--".to_string()
+            },
+            dim(),
+        ));
+    } else {
+        left.push(Span::styled("--:--", dim()));
+    }
+
+    let on = Style::new().fg(app.accent).bold();
+    let mut right = vec![
+        Span::styled("⇄", if app.shuffle { on } else { dim() }),
+        Span::raw(" "),
+        Span::styled(
+            match app.repeat {
+                crate::model::RepeatMode::Off => "↻".to_string(),
+                m => format!("↻ {}", m.label()),
+            },
+            if app.repeat == crate::model::RepeatMode::Off {
+                dim()
+            } else {
+                on
+            },
+        ),
+    ];
+    if let Some(label) = app.sleep_label() {
+        right.push(Span::styled(format!("  sleep {label}"), on));
+    }
+    right.push(Span::raw("  "));
+    right.extend(volume_bar(app.volume, 10, app.accent));
+    right.push(Span::raw(" "));
+
+    let width_of = |spans: &[Span]| spans.iter().map(|s| cell_width(&s.content)).sum::<usize>();
+    let side = width_of(&left)
+        .max(width_of(&right))
+        .min((inner.width as usize).saturating_sub(12) / 2) as u16;
+    let [left_area, center_area, right_area] = Layout::horizontal([
+        Constraint::Length(side),
+        Constraint::Min(1),
+        Constraint::Length(side),
+    ])
+    .areas(inner);
+    f.render_widget(Paragraph::new(Line::from(left)), left_area);
+    f.render_widget(
+        Paragraph::new(Line::from(right)).alignment(Alignment::Right),
+        right_area,
+    );
+
+    let room = center_area.width as usize;
+    let center = match track.filter(|_| active) {
+        Some(t) => {
+            let artist = truncate_cells(&t.artist, room / 3);
+            let heart = if app.store.is_liked(&t.id) { 2 } else { 0 };
+            let title_room = room.saturating_sub(cell_width(&artist) + 3 + heart);
+            let mut spans = vec![
+                Span::styled(
+                    truncate_cells(&t.title, title_room),
+                    Style::new().fg(Color::White).bold(),
+                ),
+                Span::styled(" · ", dim()),
+                Span::styled(artist, Style::new().fg(app.accent)),
+            ];
+            if heart > 0 {
+                spans.push(Span::styled(format!(" {HEART}"), liked_style()));
+            }
+            Line::from(spans)
+        }
+        None => Line::styled(truncate_cells("Nothing playing", room), dim()),
+    };
+    f.render_widget(
+        Paragraph::new(center).alignment(Alignment::Center),
+        center_area,
+    );
+
+    let bar = Rect::new(area.x + 1, area.bottom() - 1, area.width - 2, 1);
+    let line = if active && duration > 0.0 {
+        thin_bar(bar.width as usize, app.position / duration, app.accent)
+    } else {
+        Line::styled("─".repeat(bar.width as usize), dim())
+    };
+    f.render_widget(Paragraph::new(line), bar);
+}
+
+fn draw_panel_tabs(f: &mut Frame, app: &App, area: Rect) {
+    let titles = [
+        ("Results", app.results.len()),
+        ("Queue", app.queue.len()),
+        ("Playlists", app.store.playlists.len()),
+        ("Recent", app.history_data.entries.len()),
+        ("Top", app.history_data.entries.len()),
+    ];
+    let active = Style::new()
+        .fg(app.accent)
+        .add_modifier(Modifier::BOLD | Modifier::UNDERLINED);
+    let mut spans = Vec::new();
+    for (i, (title, count)) in titles.into_iter().enumerate() {
+        spans.push(Span::raw("  "));
+        if i == app.view.idx() {
+            spans.push(Span::styled(format!("{title} {count}"), active));
+        } else {
+            spans.push(Span::styled(title, Style::new().fg(Color::Gray)));
+            spans.push(Span::styled(format!(" {count}"), dim()));
+        }
+        spans.push(Span::raw("  "));
+    }
+    f.render_widget(
+        Paragraph::new(Line::from(spans)).alignment(Alignment::Center),
+        area,
+    );
+}
+
+fn draw_panel_side(f: &mut Frame, app: &mut App, area: Rect) {
+    let cover_rows = (area.width.saturating_sub(2) / 2 + 2).min(area.height * 11 / 20);
+    let cover_rows = if cover_rows >= 6 { cover_rows } else { 0 };
+    let [lyrics, cover] =
+        Layout::vertical([Constraint::Min(3), Constraint::Length(cover_rows)]).areas(area);
+
+    let block = panel_block();
+    let inner = block.inner(lyrics).inner(Margin::new(1, 0));
+    f.render_widget(block, lyrics);
+    draw_lyrics(f, app, inner, LyricsLayout::Side);
+
+    if cover_rows == 0 {
+        return;
+    }
+    let block = panel_block();
+    let inner = block.inner(cover);
+    f.render_widget(block, cover);
+    let id = app
+        .now_track()
+        .filter(|_| app.play_state != PlayState::Stopped)
+        .map(|t| t.id.clone());
+    match id {
+        Some(id) => draw_cover_art(f, app, &id, inner, inner),
+        None => f.render_widget(
+            Paragraph::new(Line::styled("No cover", dim())).alignment(Alignment::Center),
+            Rect::new(
+                inner.x,
+                inner.y + inner.height / 2,
+                inner.width,
+                1.min(inner.height),
+            ),
+        ),
+    }
+}
+
+fn draw_visualizer(f: &mut Frame, app: &App, area: Rect) {
+    let block = panel_block();
+    let inner = block.inner(area).inner(Margin::new(1, 0));
+    f.render_widget(block, area);
+    if inner.width < 3 || inner.height == 0 {
+        return;
+    }
+    let playing = app.play_state == PlayState::Playing;
+    let style = Style::new().fg(if playing { app.accent } else { Color::DarkGray });
+    let bars = (usize::from(inner.width) + 1) / 3;
+    let rows = usize::from(inner.height);
+    let used = (bars * 3).saturating_sub(1) as u16;
+    let area = Rect::new(
+        inner.x + (inner.width - used) / 2,
+        inner.y,
+        used,
+        inner.height,
+    );
+
+    let eighths: Vec<usize> = (0..bars)
+        .map(|i| {
+            if !playing {
+                return 1;
+            }
+            let tilt = 1.0 - 0.45 * (i as f64 / bars as f64);
+            let level = ((wave(app.tick, i) * tilt - 0.1) / 0.8).clamp(0.0, 1.0);
+            ((level * (rows * 8) as f64).round() as usize).max(1)
+        })
+        .collect();
+    let lines: Vec<Line> = (0..rows)
+        .map(|row| {
+            let from_bottom = rows - 1 - row;
+            let mut spans = Vec::with_capacity(bars * 2);
+            for (i, &height) in eighths.iter().enumerate() {
+                if i > 0 {
+                    spans.push(Span::raw(" "));
+                }
+                let fill = height.saturating_sub(from_bottom * 8).min(8);
+                let glyph = match fill {
+                    0 => " ",
+                    8 => "█",
+                    n => BARS[n - 1],
+                };
+                spans.push(Span::styled(glyph.repeat(2), style));
+            }
+            Line::from(spans)
+        })
+        .collect();
+    f.render_widget(Paragraph::new(lines), area);
+}
+
+fn draw_panel_footer(f: &mut Frame, app: &App, area: Rect) {
+    let mut pending = String::new();
+    if let Some(c) = app.count {
+        pending.push_str(&c.to_string());
+    }
+    for key in &app.pending {
+        pending.push_str(&key.to_string());
+    }
+    let activity = match (&app.busy, &app.download_status) {
+        (Some(busy), Some(download)) => Some(format!("{busy} · {download}")),
+        (busy, download) => busy.as_ref().or(download.as_ref()).cloned(),
+    };
+    // only shown while something is happening: a spinner, or half-typed keys
+    let indicator = if activity.is_some() {
+        Some(Span::styled(
+            SPINNER[app.tick % SPINNER.len()],
+            Style::new().fg(Color::Yellow),
+        ))
+    } else if !pending.is_empty() {
+        Some(Span::styled(pending, Style::new().fg(Color::Yellow).bold()))
+    } else {
+        None
+    };
+
+    let lead = indicator.as_ref().map_or(0, |i| cell_width(&i.content) + 2);
+    let [left, middle] =
+        Layout::horizontal([Constraint::Length(lead as u16), Constraint::Min(0)]).areas(area);
+    if let Some(indicator) = indicator {
+        f.render_widget(
+            Paragraph::new(Line::from(vec![Span::raw(" "), indicator, Span::raw(" ")])),
+            left,
+        );
+    }
+
+    let message = match (app.visible_status(), activity) {
+        (Some(s), _) => {
+            let (icon, color) = match s.level {
+                Level::Error => ("✖", Color::Red),
+                Level::Info => ("●", Color::Green),
+            };
+            let text = s.text.lines().next().unwrap_or("");
+            Some(Line::from(vec![
+                Span::styled(format!("{icon} "), Style::new().fg(color)),
+                Span::styled(
+                    truncate_cells(text, (middle.width as usize).saturating_sub(2)),
+                    Style::new().fg(Color::Gray),
+                ),
+            ]))
+        }
+        (None, Some(busy)) => Some(Line::styled(
+            truncate_cells(&format!("{busy}…"), middle.width as usize),
+            Style::new().fg(Color::Yellow),
+        )),
+        (None, None) => None,
+    };
+    if let Some(line) = message {
+        f.render_widget(Paragraph::new(line), middle);
     }
 }
 
@@ -277,11 +623,42 @@ fn render_rows(f: &mut Frame, table: Table, area: Rect, state: &mut TableState, 
     state.select(selected);
 }
 
+fn duration_text(track: &Track) -> String {
+    track
+        .duration
+        .map_or(String::new(), |d| fmt_time(f64::from(d)))
+}
+
+fn playing_row(row: Row<'_>, is_playing: bool) -> Row<'_> {
+    if is_playing {
+        row.style(Style::new().fg(Color::Green).add_modifier(Modifier::BOLD))
+    } else {
+        row
+    }
+}
+
+fn title_cell(marker: &str, title: &str, liked: bool) -> Cell<'static> {
+    let mut spans = Vec::new();
+    if !marker.is_empty() {
+        spans.push(Span::raw(format!("{marker} ")));
+    }
+    spans.push(Span::raw(title.to_string()));
+    if liked {
+        spans.push(Span::styled(format!(" {HEART}"), liked_style()));
+    }
+    Cell::from(Line::from(spans))
+}
+
+fn panel_header_style() -> Style {
+    Style::new().fg(Color::Gray).add_modifier(Modifier::BOLD)
+}
+
 fn track_rows<'a>(
     tracks: impl IntoIterator<Item = &'a Track>,
     playing: Option<(&str, &'a str)>,
     show_album: bool,
     liked: &HashSet<&str>,
+    panel: bool,
 ) -> Vec<Row<'a>> {
     tracks
         .into_iter()
@@ -293,6 +670,17 @@ fn track_rows<'a>(
             } else {
                 ""
             };
+            if panel {
+                let mut cells = vec![
+                    Cell::from(t.artist.as_str()),
+                    title_cell(marker, &t.title, liked.contains(t.id.as_str())),
+                ];
+                if show_album {
+                    cells.push(Cell::from(t.album.as_deref().unwrap_or("")));
+                }
+                cells.push(Cell::from(duration_text(t)).style(dim()));
+                return playing_row(Row::new(cells), is_playing);
+            }
             let mut cells = vec![
                 Cell::from(marker),
                 heart_cell(liked, &t.id),
@@ -321,7 +709,25 @@ fn track_table<'a>(
     show_album: bool,
     block: Block<'a>,
     accent: Color,
+    panel: bool,
 ) -> Table<'a> {
+    if panel {
+        let mut header = vec!["Artist", "Title"];
+        let mut widths = vec![Constraint::Fill(2), Constraint::Fill(3)];
+        if show_album {
+            header.push("Album");
+            widths.push(Constraint::Fill(2));
+        }
+        header.push("Time");
+        // wide enough for "1:02:03"
+        widths.push(Constraint::Length(7));
+        return Table::new(rows, widths)
+            .header(Row::new(header).style(panel_header_style()))
+            .block(block)
+            .column_spacing(2)
+            .row_highlight_style(selected_style(accent))
+            .highlight_symbol(CURSOR);
+    }
     let mut header = vec!["", "", "  #", "Title", "Artist"];
     let mut widths = vec![
         Constraint::Length(2),
@@ -356,7 +762,12 @@ fn empty_hint(f: &mut Frame, block: Block, area: Rect, lines: &[&str]) {
 }
 
 fn draw_tracks(f: &mut Frame, app: &mut App, area: Rect, view: View) {
-    let show_album = area.width >= 76 && view == View::Results;
+    let panel = app.panel_layout();
+    let show_album = if panel {
+        area.width >= 60
+    } else {
+        area.width >= 76 && view == View::Results
+    };
     let now = playing_marker(app);
     let playing = now.as_ref().map(|(id, marker)| (id.as_str(), *marker));
 
@@ -418,19 +829,13 @@ fn draw_tracks(f: &mut Frame, app: &mut App, area: Rect, view: View) {
     }
     let liked = app.store.liked_ids();
     let shown = rows.iter().map(|&row| &tracks[row]);
-    let table_rows = track_rows(shown, playing, show_album, &liked);
-    let table = track_table(table_rows, show_album, block, app.accent);
+    let table_rows = track_rows(shown, playing, show_album, &liked, panel);
+    let table = track_table(table_rows, show_album, block, app.accent, panel);
     render_rows(f, table, area, &mut app.states[view.idx()], &rows);
 }
 
 fn clipped(text: &str, width: usize) -> String {
-    if text.chars().count() <= width {
-        return text.to_string();
-    }
-    if width <= 1 {
-        return "…".chars().take(width).collect();
-    }
-    text.chars().take(width - 1).collect::<String>() + "…"
+    truncate_cells(text, width)
 }
 
 fn draw_queue_sidebar(f: &mut Frame, app: &App, area: Rect) {
@@ -536,7 +941,8 @@ fn draw_history(f: &mut Frame, app: &mut App, area: Rect, most_played: bool) {
         );
     }
 
-    let show_album = area.width >= 88;
+    let panel = app.panel_layout();
+    let show_album = area.width >= if panel { 60 } else { 88 };
     let now = playing_marker(app);
     let playing = now.as_ref().map(|(id, marker)| (id.as_str(), *marker));
     let liked = app.store.liked_ids();
@@ -549,19 +955,24 @@ fn draw_history(f: &mut Frame, app: &mut App, area: Rect, most_played: bool) {
         } else {
             ""
         };
-        let mut cells = vec![
-            Cell::from(marker),
-            heart_cell(&liked, &track.id),
-            Cell::from(format!("{:>3}", i + 1)).style(dim()),
-            Cell::from(track.title.as_str()),
-            Cell::from(track.artist.as_str()),
-        ];
+        let mut cells = if panel {
+            vec![
+                Cell::from(track.artist.as_str()),
+                title_cell(marker, &track.title, liked.contains(track.id.as_str())),
+            ]
+        } else {
+            vec![
+                Cell::from(marker),
+                heart_cell(&liked, &track.id),
+                Cell::from(format!("{:>3}", i + 1)).style(dim()),
+                Cell::from(track.title.as_str()),
+                Cell::from(track.artist.as_str()),
+            ]
+        };
         if show_album {
             cells.push(Cell::from(track.album.as_deref().unwrap_or("")));
         }
-        cells.push(
-            Cell::from(track.duration.map_or(String::new(), |d| fmt_time(d as f64))).style(dim()),
-        );
+        cells.push(Cell::from(duration_text(track)).style(dim()));
         cells.push(Cell::from(format!("{}", entry.play_count)).style(dim()));
         let row = Row::new(cells);
         rows.push(if is_playing {
@@ -570,14 +981,23 @@ fn draw_history(f: &mut Frame, app: &mut App, area: Rect, most_played: bool) {
             row
         });
     }
-    let mut header = vec!["", "", "  #", "Title", "Artist"];
-    let mut widths = vec![
-        Constraint::Length(2),
-        Constraint::Length(2),
-        Constraint::Length(4),
-        Constraint::Fill(3),
-        Constraint::Fill(2),
-    ];
+    let (mut header, mut widths) = if panel {
+        (
+            vec!["Artist", "Title"],
+            vec![Constraint::Fill(2), Constraint::Fill(3)],
+        )
+    } else {
+        (
+            vec!["", "", "  #", "Title", "Artist"],
+            vec![
+                Constraint::Length(2),
+                Constraint::Length(2),
+                Constraint::Length(4),
+                Constraint::Fill(3),
+                Constraint::Fill(2),
+            ],
+        )
+    };
     if show_album {
         header.push("Album");
         widths.push(Constraint::Fill(2));
@@ -585,7 +1005,11 @@ fn draw_history(f: &mut Frame, app: &mut App, area: Rect, most_played: bool) {
     header.extend(["Time", "Plays"]);
     widths.extend([Constraint::Length(7), Constraint::Length(7)]);
     let table = Table::new(rows, widths)
-        .header(Row::new(header).style(header_style()))
+        .header(Row::new(header).style(if panel {
+            panel_header_style()
+        } else {
+            header_style()
+        }))
         .block(block)
         .column_spacing(1)
         .row_highlight_style(selected_style(app.accent))
@@ -610,7 +1034,10 @@ fn draw_open_playlist(f: &mut Frame, app: &mut App, area: Rect, name: &str) {
     };
     let rows = app.visible_rows();
     let mut block = Block::bordered()
-        .title(format!(" {name} ({}) ", count_label(rows.len(), tracks.len())))
+        .title(format!(
+            " {name} ({}) ",
+            count_label(rows.len(), tracks.len())
+        ))
         .border_style(Style::new().fg(app.accent));
     if let Some(line) = filter_line(app) {
         block = block.title_bottom(line);
@@ -642,11 +1069,12 @@ fn draw_open_playlist(f: &mut Frame, app: &mut App, area: Rect, name: &str) {
     if rows.is_empty() {
         return empty_hint(f, block, area, &["", "No matches."]);
     }
-    let show_album = area.width >= 76;
+    let panel = app.panel_layout();
+    let show_album = area.width >= if panel { 60 } else { 76 };
     let liked = app.store.liked_ids();
     let shown = rows.iter().map(|&row| &tracks[row]);
-    let table_rows = track_rows(shown, playing, show_album, &liked);
-    let table = track_table(table_rows, show_album, block, app.accent);
+    let table_rows = track_rows(shown, playing, show_album, &liked, panel);
+    let table = track_table(table_rows, show_album, block, app.accent, panel);
     render_rows(f, table, area, &mut app.pl_state, &rows);
 }
 
@@ -743,9 +1171,10 @@ fn draw_playlists(f: &mut Frame, app: &mut App, area: Rect) {
         Some(tracks) if !tracks.is_empty() => {
             let show_album = right.width >= 70;
             let liked = app.store.liked_ids();
-            let rows = track_rows(tracks, None, show_album, &liked);
+            let panel = app.panel_layout();
+            let rows = track_rows(tracks, None, show_album, &liked, panel);
             f.render_widget(
-                track_table(rows, show_album, preview_block, app.accent),
+                track_table(rows, show_album, preview_block, app.accent, panel),
                 right,
             );
         }
@@ -759,16 +1188,38 @@ fn gradient(_t: f64, accent: Color) -> Color {
     accent
 }
 
+fn wave(tick: usize, i: usize) -> f64 {
+    let (t, x) = (tick as f64, i as f64);
+    (((t * 0.45 + x * 1.3).sin() + (t * 0.23 + x * 2.1).sin()) / 4.0 + 0.5).clamp(0.0, 1.0)
+}
+
+fn volume_bar(volume: u8, cells: usize, accent: Color) -> Vec<Span<'static>> {
+    let fill = ((usize::from(volume) * cells) + 50) / 100;
+    let mut spans: Vec<Span<'static>> = (0..cells)
+        .map(|i| {
+            if i < fill.min(cells) {
+                Span::styled(
+                    "━",
+                    Style::new().fg(gradient(i as f64 / cells as f64, accent)),
+                )
+            } else {
+                Span::styled("─", dim())
+            }
+        })
+        .collect();
+    spans.push(Span::styled(
+        format!(" {volume:>3}%"),
+        Style::new().fg(Color::Gray),
+    ));
+    spans
+}
+
 fn equalizer(app: &App, n: usize) -> Vec<Span<'static>> {
-    let t = app.tick as f64;
     (0..n)
         .map(|i| {
             let x = i as f64;
             let level = match app.play_state {
-                PlayState::Playing => {
-                    let v = ((t * 0.45 + x * 1.3).sin() + (t * 0.23 + x * 2.1).sin()) / 4.0 + 0.5;
-                    (v.clamp(0.0, 1.0) * 7.0).round() as usize
-                }
+                PlayState::Playing => (wave(app.tick, i) * 7.0).round() as usize,
                 _ => 0,
             };
             let color = if app.play_state == PlayState::Playing {
@@ -813,8 +1264,6 @@ fn draw_now_playing(f: &mut Frame, app: &App, area: Rect) {
     let [l1, l2] = Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).areas(inner);
 
     let on = Style::new().fg(app.accent).bold();
-    let vol_cells = 5usize;
-    let vol_fill = ((app.volume as usize * vol_cells) + 50) / 100;
     let mut flags = vec![
         Span::styled("⇄", if app.shuffle { on } else { dim() }),
         Span::raw("  "),
@@ -836,20 +1285,7 @@ fn draw_now_playing(f: &mut Frame, app: &App, area: Rect) {
     }
     flags.push(Span::raw("   "));
     flags.push(Span::styled("vol ", dim()));
-    for i in 0..vol_cells {
-        flags.push(if i < vol_fill.min(vol_cells) {
-            Span::styled(
-                "━",
-                Style::new().fg(gradient(i as f64 / vol_cells as f64, app.accent)),
-            )
-        } else {
-            Span::styled("─", dim())
-        });
-    }
-    flags.push(Span::styled(
-        format!(" {:>3}%", app.volume),
-        Style::new().fg(Color::Gray),
-    ));
+    flags.extend(volume_bar(app.volume, 5, app.accent));
     flags.push(Span::raw(" "));
     let flags_w: usize = flags.iter().map(|s| s.content.chars().count()).sum();
     let [title_area, flags_area] =
@@ -945,7 +1381,11 @@ fn draw_lyrics_header(f: &mut Frame, app: &App, area: Rect) {
     }
     if unsynced {
         // still worth knowing about, even without the title
-        let note = if show_title { "  ·  not synced" } else { " not synced" };
+        let note = if show_title {
+            "  ·  not synced"
+        } else {
+            " not synced"
+        };
         title.push(Span::styled(note, dim()));
     }
     f.render_widget(Paragraph::new(Line::from(title)), area);
@@ -1271,14 +1711,31 @@ fn draw_cover_blocks(f: &mut Frame, img: &image::RgbImage, area: Rect) {
 }
 
 /* Cut text down to `max` cells and add an ellipsis if anything got lost. */
+/* On-screen width of `text` in terminal cells (CJK and emoji take two). */
+fn cell_width(text: &str) -> usize {
+    unicode_width::UnicodeWidthStr::width(text)
+}
+
 fn truncate_cells(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
+    if cell_width(text) <= max {
         return text.to_string();
     }
-    let mut out: String = text.chars().take(max.saturating_sub(1)).collect();
-    if max > 0 {
-        out.push('…');
+    if max == 0 {
+        return String::new();
     }
+    // leave one cell for the ellipsis
+    let budget = max - 1;
+    let mut used = 0;
+    let mut out = String::new();
+    for c in text.chars() {
+        let w = unicode_width::UnicodeWidthChar::width(c).unwrap_or(0);
+        if used + w > budget {
+            break;
+        }
+        used += w;
+        out.push(c);
+    }
+    out.push('…');
     out
 }
 
@@ -1313,7 +1770,7 @@ fn detach_sixel(f: &mut Frame, area: Rect) -> Option<SixelImage> {
             if cell.symbol().contains('\x1b') {
                 let data = cell.symbol().to_owned();
                 cell.set_symbol(" ");
-                cell.set_skip(true);
+                cell.set_diff_option(ratatui::buffer::CellDiffOption::Skip);
                 return Some(SixelImage { x, y, data });
             }
         }
@@ -1413,14 +1870,18 @@ fn draw_track_text(f: &mut Frame, track: &Track, liked: bool, title_row: Rect, a
     );
 }
 
-/* Progress bar, with elapsed time on the left and time left on the right. */
-fn draw_progress(f: &mut Frame, app: &App, track: &Track, bar_row: Rect, time_row: Rect) {
-    // the player doesn't always know the length yet, fall back to the track's
-    let duration = if app.duration.is_finite() && app.duration > 0.0 {
+fn track_duration(app: &App, track: &Track) -> f64 {
+    if app.duration.is_finite() && app.duration > 0.0 {
         app.duration
     } else {
         track.duration.map_or(0.0, f64::from)
-    };
+    }
+}
+
+/* Progress bar, with elapsed time on the left and time left on the right. */
+fn draw_progress(f: &mut Frame, app: &App, track: &Track, bar_row: Rect, time_row: Rect) {
+    // the player doesn't always know the length yet, fall back to the track's
+    let duration = track_duration(app, track);
     let position = app.position.max(0.0);
     let ratio = if duration > 0.0 {
         (position / duration).clamp(0.0, 1.0)
@@ -1616,7 +2077,7 @@ fn draw_lyrics(f: &mut Frame, app: &mut App, area: Rect, layout: LyricsLayout) {
     let full = layout != LyricsLayout::Panel;
     let inner = if matches!(
         layout,
-        LyricsLayout::Cover | LyricsLayout::Stage | LyricsLayout::Card
+        LyricsLayout::Cover | LyricsLayout::Stage | LyricsLayout::Card | LyricsLayout::Side
     ) {
         area
     } else if full {
@@ -1687,7 +2148,7 @@ fn draw_lyrics(f: &mut Frame, app: &mut App, area: Rect, layout: LyricsLayout) {
         matches!(layout, LyricsLayout::Full | LyricsLayout::Cover),
         matches!(
             layout,
-            LyricsLayout::Cover | LyricsLayout::Stage | LyricsLayout::Card
+            LyricsLayout::Cover | LyricsLayout::Stage | LyricsLayout::Card | LyricsLayout::Side
         ),
         app.accent,
     );
@@ -1872,6 +2333,10 @@ const CMD_INFO: &[(&str, &str)] = &[
     ),
     ("playlist", "search YouTube Music playlists"),
     ("lyrics", "show or hide the lyrics panel"),
+    (
+        "layout",
+        "switch screen layout: layout 1 or layout 2, or toggle",
+    ),
     ("scan", "rescan your music folder for local songs"),
     ("help", "show key bindings"),
 ];
@@ -2211,6 +2676,10 @@ const HELP_PLAY: HelpEntries = &[
     (
         "L  F",
         "lyrics panel / cycle fullscreen lyrics, cover, stage and card views (Esc closes)",
+    ),
+    (
+        "Ctrl+L  or  :layout",
+        "switch between layout 1 (list) and layout 2 (panels); :layout 2 picks one",
     ),
     (
         "ga  or  :artist",
@@ -2648,6 +3117,187 @@ mod tests {
             .spans
             .iter()
             .all(|span| span.style.bg.is_none()));
+    }
+
+    fn panel_app() -> App {
+        let (tx, _rx) = mpsc::channel();
+        let mut app = App::new(tx);
+        app.layout = 2;
+        app.status = None;
+        app.queue = vec![
+            Track {
+                id: "aaaaaaaaaaa".into(),
+                title: "Cover Song".into(),
+                artist: "First Artist".into(),
+                artists: vec!["First Artist".into()],
+                album: Some("Long Album".into()),
+                duration: Some(90),
+            },
+            Track {
+                id: "bbbbbbbbbbb".into(),
+                title: "Second Song".into(),
+                artist: "Other Artist".into(),
+                artists: vec!["Other Artist".into()],
+                album: None,
+                duration: Some(150),
+            },
+        ];
+        app.view = View::Queue;
+        app.current = Some(0);
+        app.play_state = PlayState::Playing;
+        app.position = 27.0;
+        app.duration = 90.0;
+        app
+    }
+
+    fn screen(term: &Terminal<TestBackend>) -> Vec<String> {
+        let buf = term.backend().buffer();
+        (0..buf.area.height)
+            .map(|y| {
+                (0..buf.area.width)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn panel_layout_shows_every_section() {
+        let mut app = panel_app();
+        let mut term = Terminal::new(TestBackend::new(120, 32)).unwrap();
+        term.draw(|f| draw(f, &mut app)).unwrap();
+        let rows = screen(&term);
+        let all = rows.join("\n");
+
+        assert!(rows[1].contains("0:27 / 1:30"), "{}", rows[1]);
+        assert!(rows[1].contains("Cover Song"));
+        assert!(rows[1].contains("80%"));
+        assert!(
+            rows[2].contains('━'),
+            "progress runs along the bottom border"
+        );
+        assert!(rows[3].contains("Queue 2"));
+        assert!(rows[5].contains("Artist") && rows[5].contains("Title"));
+        assert!(rows[5].contains("Album") && rows[5].contains("Time"));
+        assert!(rows[6].contains("First Artist") && rows[6].contains("1:30"));
+        assert!(rows[6].contains('▶'));
+        if std::env::var_os("DRIFT_DUMP").is_some() {
+            println!("{all}");
+        }
+        assert!(all.contains("No lyrics") || all.contains("Searching lyrics"));
+        assert!(all.contains("Cover art unavailable") || all.contains("Loading cover"));
+        assert!(all.contains('█') || all.contains('▁'));
+        let footer = rows.last().unwrap();
+        assert!(
+            footer.trim().is_empty(),
+            "footer is blank when idle: {footer}"
+        );
+        assert!(!all.contains("Now Playing"));
+    }
+
+    #[test]
+    fn truncate_cells_counts_display_width() {
+        assert_eq!(truncate_cells("abcdef", 4), "abc…");
+        assert_eq!(truncate_cells("abc", 3), "abc");
+        assert_eq!(truncate_cells("abc", 0), "");
+        // each CJK character is two cells wide
+        let t = truncate_cells("日本語のタイトル", 7);
+        assert_eq!(t, "日本語…");
+        assert!(cell_width(&t) <= 7);
+        assert!(cell_width(&truncate_cells("日本語", 2)) <= 2);
+    }
+
+    #[test]
+    fn panel_layout_fits_wide_text_and_long_times() {
+        let mut app = panel_app();
+        app.queue[0].title = "日本語のとても長いタイトルです日本語のとても長いタイトル".into();
+        app.queue[0].artist = "宇多田ヒカル".into();
+        app.queue[0].duration = Some(3723);
+        app.duration = 3723.0;
+        let mut term = Terminal::new(TestBackend::new(100, 20)).unwrap();
+        term.draw(|f| draw(f, &mut app)).unwrap();
+        let rows = screen(&term);
+        assert!(rows[6].contains("1:02:03"), "{}", rows[6]);
+        assert!(
+            rows[1].contains('…'),
+            "long title is truncated: {}",
+            rows[1]
+        );
+        assert!(rows[1].contains('·'), "artist stays visible: {}", rows[1]);
+    }
+
+    #[test]
+    fn panel_layout_survives_any_size() {
+        for (w, h) in [
+            (120, 32),
+            (90, 18),
+            (89, 24),
+            (60, 10),
+            (30, 6),
+            (10, 3),
+            (1, 1),
+            (200, 60),
+        ] {
+            for view in [
+                View::Results,
+                View::Queue,
+                View::Playlists,
+                View::RecentlyPlayed,
+                View::MostPlayed,
+            ] {
+                let mut app = panel_app();
+                app.view = view;
+                let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
+                term.draw(|f| draw(f, &mut app)).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn panel_layout_is_off_in_fullscreen_lyrics_and_layout_one() {
+        let mut app = panel_app();
+        app.layout = 1;
+        assert!(!app.panel_layout());
+        let mut term = Terminal::new(TestBackend::new(120, 32)).unwrap();
+        term.draw(|f| draw(f, &mut app)).unwrap();
+        assert!(text(&term).contains("Now Playing"));
+
+        app.layout = 2;
+        app.mode = Mode::Lyrics;
+        assert!(!app.panel_layout());
+    }
+
+    #[test]
+    fn layout_command_and_key_switch_layouts() {
+        let mut app = panel_app();
+        app.layout = 1;
+        let press = |app: &mut App, key| app.on_key(KeyEvent::new(key, KeyModifiers::CONTROL));
+        press(&mut app, KeyCode::Char('l'));
+        assert_eq!(app.layout, 2);
+        press(&mut app, KeyCode::Char('l'));
+        assert_eq!(app.layout, 1);
+
+        app.run_command("layout 2");
+        assert_eq!(app.layout, 2);
+        app.run_command("layout 1");
+        assert_eq!(app.layout, 1);
+    }
+
+    #[test]
+    fn panel_footer_shows_status_but_no_mode_or_totals() {
+        let mut app = panel_app();
+        app.mode = Mode::Filter;
+        let mut term = Terminal::new(TestBackend::new(120, 32)).unwrap();
+        term.draw(|f| draw(f, &mut app)).unwrap();
+        let footer = screen(&term).last().unwrap().clone();
+        assert!(
+            !footer.contains("FILTER") && !footer.contains("songs"),
+            "{footer}"
+        );
+
+        app.info("hello there");
+        term.draw(|f| draw(f, &mut app)).unwrap();
+        assert!(screen(&term).last().unwrap().contains("hello there"));
     }
 
     fn check_artwork_layout(app: &mut App) {

@@ -194,7 +194,10 @@ fn fit_field(text: &str) -> String {
         return fitted;
     }
     let mut fitted = text.to_string();
-    fitted.extend(std::iter::repeat('\u{2800}').take(FIELD_MIN_LEN.saturating_sub(len)));
+    fitted.extend(std::iter::repeat_n(
+        '\u{2800}',
+        FIELD_MIN_LEN.saturating_sub(len),
+    ));
     fitted
 }
 

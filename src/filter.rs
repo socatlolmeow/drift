@@ -13,7 +13,9 @@ impl Query {
 
     pub fn matches_text(&self, text: &str) -> bool {
         let haystack = text.to_lowercase();
-        self.words.iter().all(|word| haystack.contains(word.as_str()))
+        self.words
+            .iter()
+            .all(|word| haystack.contains(word.as_str()))
     }
 
     pub fn matches_track(&self, track: &Track) -> bool {
@@ -66,7 +68,9 @@ mod tests {
         assert!(Query::parse("around").unwrap().matches_track(&song));
         assert!(Query::parse("daft").unwrap().matches_track(&song));
         assert!(Query::parse("homework").unwrap().matches_track(&song));
-        assert!(Query::parse("daft homework world").unwrap().matches_track(&song));
+        assert!(Query::parse("daft homework world")
+            .unwrap()
+            .matches_track(&song));
         assert!(!Query::parse("discovery").unwrap().matches_track(&song));
     }
 

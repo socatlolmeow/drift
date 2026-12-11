@@ -54,6 +54,7 @@ Press `Enter` to play, `a` to queue, `f` to like a song and `?` for every keybin
 - [Commands](#commands)
 - [Sleep timer](#sleep-timer)
 - [Liked songs](#liked-songs)
+- [Layouts](#layouts)
 - [Lyrics and cover art](#lyrics-and-cover-art)
 - [Media keys and system controls](#media-keys-and-system-controls)
 - [Configuration](#configuration)
@@ -351,6 +352,7 @@ Press `:` to open the command line. Most commands have short aliases (`:vol`, `:
 | `:scan` | rescan the music folder for local songs |
 | `:results` `:queue` `:playlists` `:recent` `:mostplayed` | switch view |
 | `:lyrics` | toggle the lyrics panel |
+| `:layout [1\|2]` | switch the screen layout, or toggle without an argument (also `Ctrl-L`) |
 | `:help` | open the help |
 | `:quit` | quit |
 
@@ -372,6 +374,26 @@ Press `f` on a song to like it. Press `f` again to unlike it. You can also use `
 - **Commands are not toggles:** `:like` on a liked song and `:unlike` on a song that isn't liked do nothing, so they are safe in scripts and key sequences.
 
 Likes are stored with your other playlists, in `playlists.json`. Deleting the Liked Songs playlist removes all your likes. If you already have a playlist named exactly `Liked Songs`, Drift uses it as your likes list.
+
+## Layouts
+
+Drift has two screen layouts. Switch with `:layout 1`, `:layout 2` or `Ctrl-L` (which toggles), or pick the one you start with using `layout = 2` under `[ui]` in `config.toml`. A switch made while running lasts until you quit.
+
+**Layout 1** is the classic one: tabs on top, a list in the middle and the player bar at the bottom.
+
+**Layout 2** is a grid of thin-bordered panels that fills the window:
+
+- a player panel on top with the play state and elapsed time on the left, the song and artist in the middle and the volume slider on the right. Its bottom border is the progress bar
+- the tabs, centered under it
+- the list as an `Artist | Title | Album | Time` table on the left (about 70% of the width)
+- synced lyrics and the cover art stacked on the right (about 30%)
+- a spectrum visualizer under the list
+- a status bar with the mode, a small indicator (busy spinner, pending keys or play state), status messages, and the song count and total length of the list you are looking at
+
+> [!NOTE]
+> This layout is highly inspired by [`rmpc`](https://github.com/mierak/rmpc).
+
+The right column needs a window at least 90 columns wide and the visualizer at least 18 rows tall; narrower or shorter windows drop them. The visualizer is an animation that follows the play state, not an analysis of the audio. The fullscreen lyrics views (`F`) look the same in both layouts, and `Q` and `L` only apply to layout 1.
 
 ## Lyrics and cover art
 
@@ -426,6 +448,7 @@ popular_first = false # list an artist's most popular songs first, then more bel
 
 [ui]
 accent = "cyan"       # a color name or a hex value like "#FF8800"
+layout = 1            # 1 or 2, see Layouts
 
 [discord]
 client_id = ""        # set this to enable Discord rich presence

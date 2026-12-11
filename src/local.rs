@@ -191,7 +191,10 @@ mod tests {
             parse_name("Artist - Song"),
             (None, "Artist".into(), "Song".into())
         );
-        assert_eq!(parse_name("Just a title"), (None, "Unknown".into(), "Just a title".into()));
+        assert_eq!(
+            parse_name("Just a title"),
+            (None, "Unknown".into(), "Just a title".into())
+        );
         // a bracket that is not a valid id stays part of the title
         assert_eq!(
             parse_name("Artist - Song [live]"),

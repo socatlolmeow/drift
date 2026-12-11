@@ -383,6 +383,7 @@ impl Answers {
         };
         let ui = Ui {
             accent: ACCENTS[self.accent].1,
+            ..Ui::default()
         };
         let discord = Discord {
             client_id: if self.discord {
@@ -666,11 +667,7 @@ impl Wizard {
             }
             KeyCode::Char('h') | KeyCode::Left => self.back(),
             KeyCode::Char('l') | KeyCode::Right | KeyCode::Char(' ') => return self.confirm(),
-            KeyCode::Char('o') => {
-                if self.step == Step::LastfmAuth {
-                    self.open_link();
-                }
-            }
+            KeyCode::Char('o') if self.step == Step::LastfmAuth => self.open_link(),
             _ => {}
         }
         None

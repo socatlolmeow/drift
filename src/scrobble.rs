@@ -688,8 +688,7 @@ mod tests {
 
     #[test]
     fn queue_survives_a_restart() {
-        let dir =
-            std::env::temp_dir().join(format!("drift-scrobble-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("drift-scrobble-test-{}", std::process::id()));
         let path = dir.join("queue.json");
         let mut queue = Queue::load(Some(path.clone()));
         assert!(queue.is_empty());

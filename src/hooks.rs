@@ -94,9 +94,7 @@ impl Context {
             .var("artist", track.map_or("", |t| t.artist.as_str()))
             .var(
                 "album",
-                track
-                    .and_then(|t| t.album.as_deref())
-                    .unwrap_or_default(),
+                track.and_then(|t| t.album.as_deref()).unwrap_or_default(),
             )
             .var("url", track.map(Track::url).unwrap_or_default())
             .var(
@@ -205,12 +203,7 @@ fn run(entry: &Entry, vars: &[(&'static str, String)], report: &dyn Fn(String)) 
     }
     let mut child = match sys::no_window(&mut command).spawn() {
         Ok(child) => child,
-        Err(e) => {
-            return report(format!(
-                "hook {name}: cant start {}: {e}",
-                entry.command
-            ))
-        }
+        Err(e) => return report(format!("hook {name}: cant start {}: {e}", entry.command)),
     };
     match wait(&mut child, entry.timeout) {
         Ok(Some(status)) if status.success() => {}

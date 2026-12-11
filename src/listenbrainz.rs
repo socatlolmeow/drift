@@ -98,7 +98,11 @@ fn listens_body(batch: &[Scrobble]) -> Value {
         })
         .collect();
     // "single" takes exactly one listen, "import" any number
-    let listen_type = if payload.len() == 1 { "single" } else { "import" };
+    let listen_type = if payload.len() == 1 {
+        "single"
+    } else {
+        "import"
+    };
     json!({ "listen_type": listen_type, "payload": payload })
 }
 

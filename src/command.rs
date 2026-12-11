@@ -65,6 +65,7 @@ pub enum Command {
     Album(Option<String>),
     PlaylistSearch(String),
     Lyrics,
+    Layout(Option<u8>),
     Scan,
     Help,
 }
@@ -112,6 +113,7 @@ pub const COMMAND_NAMES: &[&str] = &[
     "album",
     "playlist",
     "lyrics",
+    "layout",
     "scan",
     "help",
 ];
@@ -285,6 +287,12 @@ pub fn parse(line: &str) -> Result<Option<Command>, String> {
             PlaylistSearch(arg.to_string())
         }
         "lyrics" | "ly" => Lyrics,
+        "layout" => Layout(match arg {
+            "" => None,
+            "1" => Some(1),
+            "2" => Some(2),
+            _ => return Err("usage: :layout [1|2]".into()),
+        }),
         "scan" | "rescan" => Scan,
         "help" | "h" => Help,
         other => return Err(format!("unknown command: :{other}  (try :help)")),
@@ -311,6 +319,16 @@ mod tests {
             Ok(Some(Command::Search("lofi beats".into())))
         );
         assert!(parse("search").is_err());
+    }
+
+    #[test]
+    fn layout_command() {
+        assert_eq!(parse("layout"), Ok(Some(Command::Layout(None))));
+        assert_eq!(parse(":layout 2"), Ok(Some(Command::Layout(Some(2)))));
+        assert_eq!(parse("layout 1"), Ok(Some(Command::Layout(Some(1)))));
+        assert!(parse("layout 3").is_err());
+        assert!(parse("layout two").is_err());
+        assert!(COMMAND_NAMES.contains(&"layout"));
     }
 
     #[test]
@@ -341,7 +359,13 @@ mod tests {
         ] {
             assert_eq!(parse(input), Ok(Some(Command::Sleep(arg))));
         }
-        for bad in ["sleep 0", "sleep 1441", "sleep -5", "sleep 1.5", "sleep soon"] {
+        for bad in [
+            "sleep 0",
+            "sleep 1441",
+            "sleep -5",
+            "sleep 1.5",
+            "sleep soon",
+        ] {
             assert!(parse(bad).is_err(), "{bad}");
         }
         assert!(COMMAND_NAMES.contains(&"sleep"));
