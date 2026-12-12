@@ -26,7 +26,6 @@ impl App {
                         self.next_page = page.next;
                         self.loading_more = false;
                         self.results_gen += 1;
-                        let n = tracks.len();
                         self.results = tracks;
                         self.results_title = title;
                         self.states[View::Results.idx()].select(Some(0));
