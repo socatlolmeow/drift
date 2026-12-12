@@ -31,7 +31,6 @@ impl App {
                         self.results_title = title;
                         self.states[View::Results.idx()].select(Some(0));
                         self.set_view(View::Results);
-                        self.info(format!("{n} results — Enter plays, a queues, ? for help"));
                         if autoplay {
                             self.play_result(0);
                         }
